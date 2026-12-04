@@ -64,11 +64,15 @@ concurrency:
 env:
   APK_NAME: eudi-wallet-gr.apk
   # The endpoint build arguments of AndroidLibraryConventionPlugin. The wallet
-  # accepts credential offers only from the issuers listed here (comma-separated),
-  # however well they are trusted, so an issuer the wallet must work with goes here:
-  # GRNET's issuer and the WE BUILD testbed's. A run started by hand takes these
-  # from the branch it is run from, usually grnet, not from the branch it builds.
-  ISSUER_URLS: https://demo.eudiw.grnet.gr/frontend,https://dev-i4mlab.aegean.gr/rfc-issuer
+  # accepts credential offers only from the issuers listed here, however well they
+  # are trusted, so an issuer the wallet must work with goes here: GRNET's issuer
+  # and the WE BUILD testbed's. One per line, each but the last ending in a comma:
+  # >- joins the lines with a space, which the wallet trims. The order is the
+  # order of the issuers in the wallet. A run started by hand takes these from the
+  # branch it is run from, usually grnet, not from the branch it builds.
+  ISSUER_URLS: >-
+    https://demo.eudiw.grnet.gr/frontend,
+    https://dev-i4mlab.aegean.gr/rfc-issuer
   WALLET_PROVIDER_URL: https://demo.eudiw.grnet.gr/wallet-provider
 
 jobs:
