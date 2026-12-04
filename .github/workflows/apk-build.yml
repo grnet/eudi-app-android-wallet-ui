@@ -63,6 +63,13 @@ concurrency:
 
 env:
   APK_NAME: eudi-wallet-gr.apk
+  # The endpoint build arguments of AndroidLibraryConventionPlugin. The wallet
+  # accepts credential offers only from the issuers listed here (comma-separated),
+  # however well they are trusted, so an issuer the wallet must work with goes here:
+  # GRNET's issuer and the WE BUILD testbed's. A run started by hand takes these
+  # from the branch it is run from, usually grnet, not from the branch it builds.
+  ISSUER_URLS: https://demo.eudiw.grnet.gr/frontend,https://dev-i4mlab.aegean.gr/rfc-issuer
+  WALLET_PROVIDER_URL: https://demo.eudiw.grnet.gr/wallet-provider
 
 jobs:
   build:
@@ -148,11 +155,9 @@ jobs:
           ANDROID_KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
           ANDROID_KEY_ALIAS: ${{ vars.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-          ISSUER_URLS: ${{ vars.ISSUER_URLS }}
-          WALLET_PROVIDER_URL: ${{ vars.WALLET_PROVIDER_URL }}
         run: |
           set -euo pipefail
-          for k in ANDROID_KEYSTORE_B64 ANDROID_KEY_ALIAS ANDROID_KEY_PASSWORD ISSUER_URLS WALLET_PROVIDER_URL; do
+          for k in ANDROID_KEYSTORE_B64 ANDROID_KEY_ALIAS ANDROID_KEY_PASSWORD; do
             if [[ -z "${!k:-}" ]]; then
               echo "::error::$k is not set; see .github/README.md, \"Releases\""
               exit 1
@@ -224,8 +229,8 @@ jobs:
           ./gradlew :app:assembleDevDebug \
             -PsignDebugWithReleaseKey=true \
             -PversionCode=${{ steps.version.outputs.code }} \
-            -PissuerUrls="${{ vars.ISSUER_URLS }}" \
-            -PwalletProviderUrl="${{ vars.WALLET_PROVIDER_URL }}" \
+            -PissuerUrls="$ISSUER_URLS" \
+            -PwalletProviderUrl="$WALLET_PROVIDER_URL" \
             -PtrustLists="${{ steps.trust.outputs.lists }}" \
             -PemptyTrustLists="${{ steps.trust.outputs.empty }}" \
             -PgrnetTrustAnchors="${{ steps.trust.outputs.anchors }}" \
@@ -258,8 +263,8 @@ jobs:
             "EUDI Wallet GR, dev flavour, version ${{ steps.version.outputs.name }} (code ${{ steps.version.outputs.code }})." \
             "" \
             "Built from ${SHA} on ${SOURCE}." \
-            "Issuers: ${{ vars.ISSUER_URLS }}" \
-            "Wallet provider: ${{ vars.WALLET_PROVIDER_URL }}" \
+            "Issuers: ${ISSUER_URLS}" \
+            "Wallet provider: ${WALLET_PROVIDER_URL}" \
             "${{ steps.trust.outputs.line }}" \
             "${{ steps.walletcore.outputs.line }}" \
             "Signing certificate SHA-256: ${{ steps.apk.outputs.cert }}")

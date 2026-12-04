@@ -210,8 +210,14 @@ The workflow needs these repository settings:
 | `ANDROID_KEYSTORE_B64` | secret | the keystore `sign`, base64 |
 | `ANDROID_KEY_ALIAS` | variable | its alias, `grnet-eudi-wallet`; not secret |
 | `ANDROID_KEY_PASSWORD` | secret | its password, for the store and the key |
-| `ISSUER_URLS` | variable | the `issuerUrls` build argument |
-| `WALLET_PROVIDER_URL` | variable | the `walletProviderUrl` build argument |
+
+The endpoints are not repository settings: `ISSUER_URLS` and
+`WALLET_PROVIDER_URL`, the `issuerUrls` and `walletProviderUrl` build
+arguments, are set in the workflow's `env`, so a change to them is a commit. The
+wallet accepts credential offers only from the issuers in `ISSUER_URLS`, so an
+issuer it must work with, such as a testbed's, is added there. A run started by
+hand reads the workflow, and so these values, from the branch it is run from
+(usually `grnet`), not from the branch it builds.
 
 The published APK is signed with a different key from the debug builds of
 `install-debug.sh`, which use the default debug key, under the same package
