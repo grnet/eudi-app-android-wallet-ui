@@ -36,4 +36,8 @@ data class DocumentUi(
     val documentCategory: DocumentCategory,
     val pidGroupKey: String? = null,
     val groupMemberIds: List<DocumentId> = emptyList(),
-) : FilterableItemPayload
+) : FilterableItemPayload {
+    val isDeferred: Boolean
+        get() = documentIssuanceState == DocumentIssuanceStateUi.Pending ||
+                documentIssuanceState == DocumentIssuanceStateUi.Failed
+}

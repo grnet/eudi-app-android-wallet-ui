@@ -154,7 +154,7 @@ Each has a light and a dark value in `ThemeColors.kt` (e.g. `eudiw_theme_light_s
 
 1. Drop your font files into
    [`resources-logic/src/main/res/font/`](../resources-logic/src/main/res/font) (the project
-   currently ships `roboto_regular.ttf`, `roboto_medium.ttf`, `roboto_light.ttf`).
+   currently ships `roboto_regular.ttf` and `roboto_medium.ttf`).
 2. Declare a `ThemeFont` for each weight/style in
    [`ThemeTypography.kt`](../resources-logic/src/main/java/eu/europa/ec/resourceslogic/theme/values/ThemeTypography.kt):
 
@@ -317,7 +317,7 @@ The product name appears in user-facing copy as well as the launcher label. Thes
 `values-<lang>/strings.xml` you add), **not** in the theme. If you rename the product, search the string
 resources for `EUDI`/`Wallet` and review at least:
 
-* Onboarding/login copy — e.g. `quick_pin_create_title` ("Welcome to your Wallet") and
+* Onboarding/login copy — e.g. `quick_pin_create_title` ("Welcome to your wallet") and
   `biometric_login_biometrics_enabled_subtitle` ("…access the EUDI Wallet.").
 * The side-menu title `dashboard_side_menu_title` ("My EU Wallet").
 * The NFC service description `nfc_engagement_service_desc`, shown by the OS in tap-to-pay/NFC

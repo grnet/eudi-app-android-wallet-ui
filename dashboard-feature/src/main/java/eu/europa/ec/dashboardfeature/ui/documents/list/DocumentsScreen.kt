@@ -45,10 +45,11 @@ import androidx.compose.material3.FabPosition
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SheetState
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -57,15 +58,19 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.LayoutBoundsHolder
+import androidx.compose.ui.layout.layoutBounds
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.compose.currentStateAsState
 import androidx.navigation.NavController
 import eu.europa.ec.corelogic.model.DocumentCategory
 import eu.europa.ec.corelogic.model.DocumentIdentifier
@@ -98,7 +103,6 @@ import eu.europa.ec.uilogic.component.utils.SPACING_MEDIUM
 import eu.europa.ec.uilogic.component.utils.SPACING_SMALL
 import eu.europa.ec.uilogic.component.utils.VSpacer
 import eu.europa.ec.uilogic.component.wrap.BottomSheetTextDataUi
-import eu.europa.ec.uilogic.component.wrap.BottomSheetWithOptionsList
 import eu.europa.ec.uilogic.component.wrap.BottomSheetWithTwoBigIcons
 import eu.europa.ec.uilogic.component.wrap.ButtonConfig
 import eu.europa.ec.uilogic.component.wrap.ButtonType
@@ -114,7 +118,9 @@ import eu.europa.ec.uilogic.component.wrap.WrapListItem
 import eu.europa.ec.uilogic.component.wrap.WrapListItemDefaults
 import eu.europa.ec.uilogic.component.wrap.WrapModalBottomSheet
 import eu.europa.ec.uilogic.component.wrap.WrapPrimaryExtendedFab
+import eu.europa.ec.uilogic.component.wrap.rememberWrapModalBottomSheetState
 import eu.europa.ec.uilogic.extension.applyTestTag
+import eu.europa.ec.uilogic.extension.findActivity
 import eu.europa.ec.uilogic.extension.finish
 import eu.europa.ec.uilogic.extension.isScrollingUp
 import eu.europa.ec.uilogic.extension.paddingFrom
@@ -132,21 +138,28 @@ typealias OpenSideMenuEvent = eu.europa.ec.dashboardfeature.ui.dashboard.Event.S
 private const val FAB_ENTER_DELAY_MILLIS = 200
 private const val FAB_ENTER_DURATION_MILLIS = 300
 
+/**
+ * Leaving Documents discards an open draft even if its ViewModel survives; a rotation recreates
+ * the Activity with the same draft and pending refresh.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DocumentsScreen(
     navHostController: NavController,
     viewModel: DocumentsViewModel,
+    isDashboardCovered: Boolean,
     onDashboardEventSent: (DashboardEvent) -> Unit,
 ) {
     val state: State by viewModel.viewState.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val lifecycleState by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
+    val canShowHighlights = lifecycleState == Lifecycle.State.RESUMED &&
+            LocalWindowInfo.current.isWindowFocused && !isDashboardCovered &&
+            !state.isEditingFilters && !state.isBottomSheetOpen && !state.isLoading
 
     val isBottomSheetOpen = state.isBottomSheetOpen
     val scope = rememberCoroutineScope()
-    val bottomSheetState = rememberModalBottomSheetState(
-        skipPartiallyExpanded = true
-    )
+    val bottomSheetState = rememberWrapModalBottomSheetState()
 
     val listScrollState = rememberLazyListState()
     var fabVisible by rememberSaveable { mutableStateOf(false) }
@@ -194,17 +207,40 @@ fun DocumentsScreen(
         broadcastAction = BroadcastAction(
             intentFilters = listOf(
                 CoreActions.REVOCATION_WORK_REFRESH_ACTION,
-                CoreActions.RE_ISSUANCE_WORK_REFRESH_ACTION
+                CoreActions.RE_ISSUANCE_WORK_REFRESH_ACTION,
+                CoreActions.DEFERRED_DOCUMENT_ISSUED_ACTION,
+                CoreActions.DEFERRED_DOCUMENT_STATUS_CHANGED_ACTION,
             ),
-            callback = {
-                viewModel.setEvent(Event.GetDocuments)
+            callback = { intent ->
+                val documentId = intent?.getStringExtra(CoreActions.DEFERRED_DOCUMENT_ID_EXTRA)
+
+                val event = if (intent == null || documentId == null) {
+                    Event.GetDocuments
+                } else {
+                    when (intent.action) {
+                        CoreActions.DEFERRED_DOCUMENT_ISSUED_ACTION -> {
+                            Event.DeferredDocumentIssued(documentId)
+                        }
+
+                        CoreActions.DEFERRED_DOCUMENT_STATUS_CHANGED_ACTION -> {
+                            Event.DeferredDocumentStatusChanged(documentId)
+                        }
+
+                        else -> {
+                            Event.GetDocuments
+                        }
+                    }
+                }
+
+                viewModel.setEvent(event)
             }
         )
     ) { paddingValues ->
         Content(
             state = state,
+            canShowHighlights = canShowHighlights,
             effectFlow = viewModel.effect,
-            onEventSend = { viewModel.setEvent(it) },
+            onEventSend = { event -> viewModel.setEvent(event) },
             onNavigationRequested = { navigationEffect ->
                 handleNavigationEffect(navigationEffect, navHostController, context)
             },
@@ -226,10 +262,9 @@ fun DocumentsScreen(
                 sheetState = bottomSheetState
             ) {
                 DocumentsSheetContent(
-                    sheetContent = state.sheetContent,
                     state = state,
-                    onEventSent = {
-                        viewModel.setEvent(it)
+                    onEventSent = { event ->
+                        viewModel.setEvent(event)
                     }
                 )
             }
@@ -238,6 +273,15 @@ fun DocumentsScreen(
 
     OncePerViewModelEffect(viewModel) {
         viewModel.setEvent(Event.Init)
+    }
+    DisposableEffect(viewModel, context) {
+        val activity = context.findActivity()
+        onDispose {
+            if (!activity.isChangingConfigurations) {
+                viewModel.setEvent(Event.OnScreenDisposed)
+                viewModel.setEvent(Event.BottomSheet.UpdateBottomSheetState(isOpen = false))
+            }
+        }
     }
 }
 
@@ -326,6 +370,7 @@ private fun TopBar(
 @Composable
 private fun Content(
     state: State,
+    canShowHighlights: Boolean,
     effectFlow: Flow<Effect>,
     onEventSend: (Event) -> Unit,
     onNavigationRequested: (navigationEffect: Effect.Navigation) -> Unit,
@@ -334,13 +379,18 @@ private fun Content(
     coroutineScope: CoroutineScope,
     modalBottomSheetState: SheetState,
 ) {
+    val listViewport = remember { LayoutBoundsHolder() }
+    val idsToHighlight =
+        if (state.isApplyingDocumentFilters) emptySet() else state.unseenDeferredIssuanceIds
     Box(
         modifier = Modifier
             .fillMaxSize()
             .paddingFrom(paddingValues, bottom = false)
     ) {
         LazyColumn(
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier
+                .fillMaxSize()
+                .layoutBounds(listViewport),
             state = scrollState,
             contentPadding = PaddingValues(bottom = SPACING_MEDIUM.dp),
         ) {
@@ -363,12 +413,37 @@ private fun Content(
                     NoResults(modifier = Modifier.fillMaxWidth())
                 }
             } else {
-                itemsIndexed(items = state.documentsUi) { index, (documentCategory, documents) ->
+                itemsIndexed(
+                    items = state.documentsUi,
+                    key = { _, group -> group.first.id },
+                ) { index, (documentCategory, documents) ->
                     DocumentCategory(
                         modifier = Modifier.fillMaxWidth(),
                         category = documentCategory,
                         documents = documents,
-                        onEventSend = onEventSend
+                        listViewport = listViewport,
+                        canShowHighlights = canShowHighlights,
+                        unseenDeferredIssuanceIds = idsToHighlight,
+                        onHighlightShown = { id ->
+                            onEventSend(
+                                Event.DeferredIssuanceHighlightShown(
+                                    id
+                                )
+                            )
+                        },
+                        onDocumentClick = { document ->
+                            val id = document.uiData.itemId
+                            // GRNET fork: a PID's formats are one entry, which opens its group
+                            val event = if (document.groupMemberIds.isNotEmpty()) {
+                                Event.GoToDocumentGroup(document.groupMemberIds)
+                            } else if (document.isDeferred) {
+                                Event.BottomSheet.DeferredDocument.DeferredNotReadyYet
+                                    .DocumentSelected(documentId = id)
+                            } else {
+                                Event.GoToDocumentDetails(id)
+                            }
+                            onEventSend(event)
+                        },
                     )
 
                     if (index != state.documentsUi.lastIndex) {
@@ -421,13 +496,6 @@ private fun Content(
                     onEventSend(Event.BottomSheet.UpdateBottomSheetState(isOpen = true))
                 }
 
-                is Effect.DocumentsFetched -> {
-                    onEventSend(Event.TryIssuingDeferredDocuments(effect.deferredDocs))
-                }
-
-                is Effect.ResumeOnApplyFilter -> {
-                    onEventSend(Event.GetDocuments)
-                }
             }
         }.collect()
     }
@@ -438,7 +506,11 @@ private fun DocumentCategory(
     modifier: Modifier = Modifier,
     category: DocumentCategory,
     documents: List<DocumentUi>,
-    onEventSend: (Event) -> Unit,
+    listViewport: LayoutBoundsHolder,
+    canShowHighlights: Boolean,
+    unseenDeferredIssuanceIds: Set<String>,
+    onHighlightShown: (String) -> Unit,
+    onDocumentClick: (DocumentUi) -> Unit,
 ) {
     Column(
         modifier = modifier,
@@ -453,30 +525,19 @@ private fun DocumentCategory(
             modifier = Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(WrapListItemDefaults.GroupedItemSpacing)
         ) {
-            documents.forEachIndexed { index, documentItem: DocumentUi ->
-                WrapListItem(
-                    modifier = Modifier.fillMaxWidth(),
-                    item = documentItem.uiData,
-                    onItemClick = {
-                        val onItemClickEvent = if (documentItem.groupMemberIds.isNotEmpty()) {
-                            Event.GoToDocumentGroup(documentItem.groupMemberIds)
-                        } else if (
-                            documentItem.documentIssuanceState == DocumentIssuanceStateUi.Pending
-                            || documentItem.documentIssuanceState == DocumentIssuanceStateUi.Failed
-                        ) {
-                            Event.BottomSheet.DeferredDocument.DeferredNotReadyYet.DocumentSelected(
-                                documentId = documentItem.uiData.itemId
-                            )
-                        } else {
-                            Event.GoToDocumentDetails(documentItem.uiData.itemId)
-                        }
-                        onEventSend(onItemClickEvent)
-                    },
-                    shape = WrapListItemDefaults.groupedShape(
-                        index = index,
-                        itemCount = documents.size
-                    ),
-                )
+            documents.forEachIndexed { index, document ->
+                val id = document.uiData.itemId
+                key(id) {
+                    DocumentRow(
+                        document = document,
+                        shape = WrapListItemDefaults.groupedShape(index, documents.size),
+                        listViewport = listViewport,
+                        canShowHighlights = canShowHighlights,
+                        awaitingHighlight = id in unseenDeferredIssuanceIds,
+                        onHighlightShown = { onHighlightShown(id) },
+                        onClick = { onDocumentClick(document) },
+                    )
+                }
             }
         }
     }
@@ -501,11 +562,10 @@ private fun NoResults(
 
 @Composable
 private fun DocumentsSheetContent(
-    sheetContent: DocumentsBottomSheetContent,
     state: State,
     onEventSent: (event: Event) -> Unit,
 ) {
-    when (sheetContent) {
+    when (val sheetContent = state.sheetContent) {
         is DocumentsBottomSheetContent.Filters -> {
             GenericBottomSheet(
                 titleContent = {
@@ -532,15 +592,22 @@ private fun DocumentsSheetContent(
                                         data = filter.nestedItems,
                                         isItemClickable = { true },
                                         isExpanded = filter.isExpanded,
-                                        onExpandedChange = {
+                                        onExpandedChange = { item ->
                                             onEventSent(
-                                                Event.OnFilterGroupExpansionChanged(it.itemId)
+                                                Event.BottomSheet.Filters.ExpansionChanged(
+                                                    item.itemId
+                                                )
                                             )
                                         },
-                                        onItemClick = {
-                                            val id = it.itemId
+                                        onItemClick = { item ->
+                                            val id = item.itemId
                                             val groupId = filter.header.itemId
-                                            onEventSent(Event.OnFilterSelectionChanged(id, groupId))
+                                            onEventSent(
+                                                Event.BottomSheet.Filters.SelectionChanged(
+                                                    id,
+                                                    groupId
+                                                )
+                                            )
                                         },
                                         addDivider = false,
                                         collapsedMainContentVerticalPadding = 18.dp,
@@ -566,7 +633,7 @@ private fun DocumentsSheetContent(
                                 buttonConfig = ButtonConfig(
                                     type = ButtonType.SECONDARY,
                                     onClick = {
-                                        onEventSent(Event.OnFiltersReset)
+                                        onEventSent(Event.BottomSheet.Filters.Reset)
                                     }
                                 )
                             ) {
@@ -578,7 +645,7 @@ private fun DocumentsSheetContent(
                                 buttonConfig = ButtonConfig(
                                     type = ButtonType.PRIMARY,
                                     onClick = {
-                                        onEventSent(Event.OnFiltersApply)
+                                        onEventSent(Event.BottomSheet.Filters.Apply)
                                     }
                                 )
                             ) {
@@ -642,20 +709,6 @@ private fun DocumentsSheetContent(
             )
         }
 
-        is DocumentsBottomSheetContent.DeferredDocumentsReady -> {
-            BottomSheetWithOptionsList(
-                textData = BottomSheetTextDataUi(
-                    title = stringResource(
-                        id = R.string.dashboard_bottom_sheet_deferred_documents_ready_title
-                    ),
-                    message = stringResource(
-                        id = R.string.dashboard_bottom_sheet_deferred_documents_ready_subtitle
-                    ),
-                ),
-                options = sheetContent.options,
-                onEventSent = onEventSent,
-            )
-        }
     }
 }
 
@@ -667,9 +720,7 @@ private const val DOCUMENTS_NO_RESULTS_ITEM_ID = "noResultsId"
 private fun DocumentsScreenPreview() {
     PreviewTheme {
         val scope = rememberCoroutineScope()
-        val bottomSheetState = rememberModalBottomSheetState(
-            skipPartiallyExpanded = true
-        )
+        val bottomSheetState = rememberWrapModalBottomSheetState()
         ContentScreen(
             isLoading = false,
             navigatableAction = ScreenNavigateAction.NONE,
@@ -750,6 +801,7 @@ private fun DocumentsScreenPreview() {
                     isFilteringActive = false,
                     documentsUi = documentsList.groupBy { it.documentCategory }.toList(),
                 ),
+                canShowHighlights = true,
                 effectFlow = Channel<Effect>().receiveAsFlow(),
                 onEventSend = {},
                 onNavigationRequested = {},

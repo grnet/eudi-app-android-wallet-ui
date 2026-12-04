@@ -27,9 +27,12 @@ import eu.europa.ec.authenticationlogic.model.BiometricCrypto
 import eu.europa.ec.businesslogic.controller.storage.PrefKeys
 import eu.europa.ec.businesslogic.extension.safeAsync
 import eu.europa.ec.businesslogic.extension.toUri
+import eu.europa.ec.corelogic.config.WalletCoreConfig
 import eu.europa.ec.corelogic.di.WalletCoreScope
 import eu.europa.ec.corelogic.di.getOrCreateKoinScope
+import eu.europa.ec.corelogic.extension.hasInvalidReaderSignature
 import eu.europa.ec.corelogic.extension.isExpiredRequest
+import eu.europa.ec.corelogic.extension.isRefusedByReaderAuthentication
 import eu.europa.ec.corelogic.extension.toClaimPath
 import eu.europa.ec.corelogic.extension.toRegistrationStatusDomain
 import eu.europa.ec.corelogic.model.AuthenticationDataDomain
@@ -57,9 +60,11 @@ import java.net.URI
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.channels.trySendBlocking
 import kotlinx.coroutines.flow.Flow
@@ -71,12 +76,14 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.shareIn
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 import org.multipaz.presentment.CredentialPresentmentSetOptionMemberMatch
 import org.multipaz.presentment.CredentialSelection
 import org.multipaz.securearea.KeyUnlockData
+import java.util.concurrent.atomic.AtomicBoolean
 
 sealed class PresentationControllerConfig(val initiatorRoute: String) {
     data class OpenId4VP(val uri: String, val initiator: String) :
@@ -92,7 +99,11 @@ sealed class TransferEventPartialState {
     data object Connected : TransferEventPartialState()
     data object Connecting : TransferEventPartialState()
     data object Disconnected : TransferEventPartialState()
-    data class Error(val error: String) : TransferEventPartialState()
+    data class Error(
+        val error: String,
+        val isProximitySendFailure: Boolean = false,
+    ) : TransferEventPartialState()
+
     data class QrEngagementReady(val qrCode: String) : TransferEventPartialState()
     data class RequestReceived(
         val combinationsDomain: List<PresentationCombinationDomain>,
@@ -117,7 +128,11 @@ sealed class CheckKeyUnlockPartialState {
 }
 
 sealed class SendRequestedDocumentsPartialState {
-    data class Failure(val error: String) : SendRequestedDocumentsPartialState()
+    data class Failure(
+        val error: String,
+        val isProximitySendFailure: Boolean = false,
+    ) : SendRequestedDocumentsPartialState()
+
     data object RequestSent : SendRequestedDocumentsPartialState()
 }
 
@@ -125,7 +140,11 @@ sealed class ResponseReceivedPartialState {
     data object Success : ResponseReceivedPartialState()
     data class Redirect(val uri: URI) : ResponseReceivedPartialState()
     data class Rejected(val redirectUri: URI?) : ResponseReceivedPartialState()
-    data class Failure(val error: String) : ResponseReceivedPartialState()
+    data class Failure(
+        val error: String,
+        val isProximitySendFailure: Boolean = false,
+    ) : ResponseReceivedPartialState()
+
     data class IntentToSend(val intent: Intent) : ResponseReceivedPartialState()
 }
 
@@ -134,7 +153,11 @@ sealed class WalletCorePartialState {
         val authenticationData: List<AuthenticationDataDomain>,
     ) : WalletCorePartialState()
 
-    data class Failure(val error: String) : WalletCorePartialState()
+    data class Failure(
+        val error: String,
+        val isProximitySendFailure: Boolean = false,
+    ) : WalletCorePartialState()
+
     data object Success : WalletCorePartialState()
     data class Redirect(val uri: URI) : WalletCorePartialState()
     data class Rejected(val redirectUri: URI?) : WalletCorePartialState()
@@ -217,6 +240,9 @@ interface WalletCorePresentationController {
      * */
     fun stopPresentation()
 
+    /** Stops the proximity session and waits for teardown before starting another. */
+    suspend fun stopProximityPresentation()
+
     /**
      * Starts QR engagement. This will trigger [events] emission.
      *
@@ -250,7 +276,8 @@ interface WalletCorePresentationController {
 
     /**
      * Build the Wallet Core [CredentialSelection] from [disclosedDocuments] and
-     * dispatch it to the Wallet Core SDK.
+     * dispatch it to the Wallet Core SDK. Proximity transport errors during dispatch are
+     * reported separately from preparation errors, because the session cannot be reused.
      */
     suspend fun sendRequestedDocuments(): SendRequestedDocumentsPartialState
 
@@ -268,6 +295,7 @@ interface WalletCorePresentationController {
 class WalletCorePresentationControllerImpl(
     private val resourceProvider: ResourceProvider,
     private val prefKeys: PrefKeys,
+    private val walletCoreConfig: WalletCoreConfig,
     private val dispatcher: CoroutineDispatcher = Dispatchers.IO,
     walletCore: EudiWallet? = null,
 ) : WalletCorePresentationController {
@@ -293,6 +321,10 @@ class WalletCorePresentationControllerImpl(
     private val genericErrorMessage = resourceProvider.genericErrorMessage()
 
     private val coroutineScope = CoroutineScope(dispatcher + SupervisorJob())
+    private val stopProximityJob = CoroutineScope(dispatcher).launch(start = CoroutineStart.LAZY) {
+        coroutineScope.coroutineContext.job.cancelAndJoin()
+        eudiWallet.stopProximityPresentation()
+    }
 
     private lateinit var _config: PresentationControllerConfig
 
@@ -319,6 +351,15 @@ class WalletCorePresentationControllerImpl(
     private val keyUnlockDataByCredentialId: MutableMap<String, KeyUnlockData> = mutableMapOf()
 
     override var verifierName: String? = null
+
+    /**
+     * Whether the last request received was refused or failed processing;
+     * [sendRequestedDocuments] then fails, whatever request is still held from earlier in the
+     * session.
+     */
+    private var isRequestRefused: Boolean = false
+
+    private val hasDispatchedProximityResponse = AtomicBoolean(false)
 
     override var verifierIsFullyVerified: Boolean? = null
 
@@ -400,12 +441,14 @@ class WalletCorePresentationControllerImpl(
                         TransferEventPartialState.Error(
                             error = throwable.requestErrorMessage(
                                 throwable.message.orEmpty().ifEmpty { genericErrorMessage }
-                            )
+                            ),
+                            isProximitySendFailure = hasDispatchedProximityResponse.get(),
                         )
                     }
                 )
             },
             onRequestReceived = { result ->
+                hasDispatchedProximityResponse.set(false)
                 trySendBlocking(handleRequestReceived(result))
             },
             onResponseSent = {
@@ -438,7 +481,9 @@ class WalletCorePresentationControllerImpl(
         addListener(eventListenerWrapper)
         awaitClose {
             removeListener(eventListenerWrapper)
-            eudiWallet.stopProximityPresentation()
+            if (requireConfig() !is PresentationControllerConfig.Ble) {
+                eudiWallet.stopProximityPresentation()
+            }
         }
     }.safeAsync {
         TransferEventPartialState.Error(
@@ -539,11 +584,15 @@ class WalletCorePresentationControllerImpl(
     }
 
     override suspend fun sendRequestedDocuments(): SendRequestedDocumentsPartialState {
+        if (isRequestRefused) {
+            return SendRequestedDocumentsPartialState.Failure(error = genericErrorMessage)
+        }
         val selectionsDomain = disclosedDocuments
             ?: return SendRequestedDocumentsPartialState.Failure(error = genericErrorMessage)
         val processed = processedRequest
             ?: return SendRequestedDocumentsPartialState.Failure(error = genericErrorMessage)
 
+        var isProximityDispatch = false
         return runCatching {
             // re-pair each selection domain to its Wallet Core match by (documentId, credentialId, queryId),
             // then keep only the user-confirmed claims; copy() keeps source/transactionData so the
@@ -580,13 +629,19 @@ class WalletCorePresentationControllerImpl(
                 selection = walletCoreSelection,
                 keyUnlockData = keyUnlockData,
             ).toKotlinResult().getOrThrow()
-            eudiWallet.sendResponse(generatedResponse.response)
+            val wallet = eudiWallet
+            isProximityDispatch = requireConfig() is PresentationControllerConfig.Ble
+            if (isProximityDispatch) {
+                hasDispatchedProximityResponse.set(true)
+            }
+            wallet.sendResponse(generatedResponse.response)
             SendRequestedDocumentsPartialState.RequestSent
         }.getOrElse { exception ->
             if (exception is CancellationException) throw exception
 
             SendRequestedDocumentsPartialState.Failure(
-                error = exception.localizedMessage ?: genericErrorMessage
+                error = exception.localizedMessage ?: genericErrorMessage,
+                isProximitySendFailure = isProximityDispatch,
             )
         }
     }
@@ -600,7 +655,10 @@ class WalletCorePresentationControllerImpl(
                     if (response.error == "Peer disconnected without proper session termination") {
                         ResponseReceivedPartialState.Success
                     } else {
-                        ResponseReceivedPartialState.Failure(error = response.error)
+                        ResponseReceivedPartialState.Failure(
+                            error = response.error,
+                            isProximitySendFailure = response.isProximitySendFailure,
+                        )
                     }
                 }
 
@@ -646,7 +704,10 @@ class WalletCorePresentationControllerImpl(
                 }
 
                 is ResponseReceivedPartialState.Failure -> {
-                    WalletCorePartialState.Failure(response.error)
+                    WalletCorePartialState.Failure(
+                        error = response.error,
+                        isProximitySendFailure = response.isProximitySendFailure,
+                    )
                 }
 
                 is ResponseReceivedPartialState.Redirect -> {
@@ -682,10 +743,18 @@ class WalletCorePresentationControllerImpl(
     }
 
     override fun stopPresentation() {
+        if (::_config.isInitialized && _config is PresentationControllerConfig.Ble) {
+            stopProximityJob.start()
+            return
+        }
         coroutineScope.cancel()
         CoroutineScope(dispatcher).launch {
             eudiWallet.stopProximityPresentation()
         }
+    }
+
+    override suspend fun stopProximityPresentation() {
+        stopProximityJob.join()
     }
 
     /**
@@ -693,19 +762,32 @@ class WalletCorePresentationControllerImpl(
      * [TransferEventPartialState.RequestReceived], [TransferEventPartialState.VerifierNotTrusted], or
      * [TransferEventPartialState.Error]. Wrapped in `runCatching` so a throw (ours or the SDK's)
      * becomes an Error state rather than crashing the listener.
+     *
+     * The app's reader gate applies [WalletCoreConfig.readerAuthenticationEnforcement] before
+     * consent. A refusal emits [TransferEventPartialState.VerifierNotTrusted] and prevents a send
+     * that has not started yet from answering an earlier request of the same session. An mdoc
+     * reader without authentication, where the policy allows it, reaches consent with a warning
+     * that its identity could not be verified.
      */
     private fun handleRequestReceived(
         result: RequestProcessor.ProcessedRequest,
     ): TransferEventPartialState {
         return runCatching {
             val success = result.getOrThrow()
+
+            if (success.isRefusedByReaderAuthentication(
+                    enforcement = walletCoreConfig.readerAuthenticationEnforcement
+                )
+            ) {
+                markRequestRefused()
+                return@runCatching TransferEventPartialState.VerifierNotTrusted
+            }
+
             processedRequest = success
 
-            // mdoc readers that fail or skip reader auth reach consent with no trusted access
-            // certificate; disclosure is refused later by the reader-auth policy. untrusted
-            // OpenID4VP never reaches this success path (rejected at resolution; see getOrElse /
-            // onError). both identity values are taken off the object built here — derived once,
-            // read by every later screen
+            // untrusted OpenID4VP never reaches this success path (rejected at resolution; see
+            // getOrElse / onError). both identity values are taken off the object built here —
+            // derived once, read by every later screen
             val relyingParty = buildRelyingParty(request = success)
             verifierName = relyingParty.name
             verifierIsFullyVerified = relyingParty.isFullyVerified
@@ -713,17 +795,17 @@ class WalletCorePresentationControllerImpl(
             val combinationsDomain = success.buildCombinationsDomain()
 
             matchByKey = success.buildMatchByKey()
+            isRequestRefused = false
 
             TransferEventPartialState.RequestReceived(
                 combinationsDomain = combinationsDomain,
                 relyingParty = relyingParty,
             )
         }.getOrElse { throwable ->
+            markRequestRefused()
             // OpenID4VP over the DC-API delivers the untrusted-verifier rejection as a
             // ProcessedRequest.Failure, which getOrThrow() surfaces here
-            if (throwable.isUntrustedVerifierRejection()) {
-                verifierName = null
-                verifierIsFullyVerified = false
+            if (throwable.hasInvalidReaderSignature() || throwable.isUntrustedVerifierRejection()) {
                 TransferEventPartialState.VerifierNotTrusted
             } else {
                 TransferEventPartialState.Error(
@@ -731,6 +813,12 @@ class WalletCorePresentationControllerImpl(
                 )
             }
         }
+    }
+
+    private fun markRequestRefused() {
+        isRequestRefused = true
+        verifierName = null
+        verifierIsFullyVerified = false
     }
 
     /**

@@ -30,7 +30,6 @@
     <string name="generic_success">Success</string>
     <string name="generic_close">Close</string>
     <string name="generic_ok">OK</string>
-    <string name="generic_dash">-</string>
     <string name="generic_default_relying_party_name">Unknown Relying Party</string>
     <string name="generic_default_issuer_name">Issuer</string>
     <string name="generic_view_details">View details</string>
@@ -71,7 +70,6 @@
 
     <!-- region Content Description -->
     <string name="content_description_image_or_placeholder_icon">Image or placeholder icon</string>
-    <string name="content_description_user_signature_icon">User signature</string>
     <string name="content_description_qr_code_icon">QR Code</string>
     <string name="content_description_more_vert_icon">More Items</string>
     <string name="content_description_arrow_back_icon">Go Back</string>
@@ -109,10 +107,6 @@
     <string name="content_description_present_document_cross_device_icon">Present document online</string>
     <string name="content_description_add_document_from_list_icon">Add document from list</string>
     <string name="content_description_add_document_from_qr_icon">Add document from QR</string>
-    <string name="content_description_authenticate_in_person_icon">Authenticate in person</string>
-    <string name="content_description_authenticate_online_icon">Authenticate online</string>
-    <string name="content_description_sign_document_from_device_icon">Sign document from device</string>
-    <string name="content_description_sign_document_from_qr_icon">Sign document from QR</string>
 
     <string name="content_description_bookmark_icon">Bookmark</string>
     <string name="content_description_bookmark_filled_icon">Bookmark filled</string>
@@ -131,7 +125,6 @@
     <string name="content_description_issuer_logo_icon">Issuer logo</string>
     <string name="content_description_menu_icon">Menu</string>
     <string name="content_description_signature_icon">Signature</string>
-    <string name="content_description_authenticate_icon">Authentication ID cards</string>
     <string name="content_description_change_pin_icon">Change PIN</string>
     <string name="content_description_check_icon">Check</string>
     <string name="content_description_open_in_browser_icon">Open in browser</string>
@@ -174,9 +167,12 @@
     <string name="quick_pin_weak">This PIN is too easy to guess. Avoid one digit repeated, sequences such as 123456, and common PINs.</string>
     <string name="quick_pin_device_lock_missing">This device has no screen lock. Set one in the device settings to better protect your wallet.</string>
     <string name="quick_pin_device_lock_required">Set a screen lock in the device settings to use the wallet.</string>
-    <string name="quick_pin_locked_out">You have entered the wrong PIN %1$d times in a row.\nPlease wait %2$s before trying again.</string>
+    <plurals name="quick_pin_locked_out">
+        <item quantity="one">You have entered the wrong PIN %1$d time in a row.\nPlease wait %2$s before trying again.</item>
+        <item quantity="other">You have entered the wrong PIN %1$d times in a row.\nPlease wait %2$s before trying again.</item>
+    </plurals>
 
-    <string name="quick_pin_create_title">Welcome to your Wallet</string>
+    <string name="quick_pin_create_title">Welcome to your wallet</string>
     <string name="quick_pin_create_subtitle">Secure your wallet with a PIN code and connect to your National System.</string>
     <string name="quick_pin_create_enter_pin_input_label">Type a PIN</string>
     <string name="quick_pin_create_reenter_pin_input_label">Confirm PIN</string>
@@ -305,7 +301,7 @@
     <string name="request_bottom_sheet_warning_title">Warning</string>
     <string name="request_bottom_sheet_warning_subtitle">Choosing not to share certain data may result in failure to issue the requested document.</string>
     <string name="request_blocked_bottom_sheet_title">Presentation blocked</string>
-    <string name="request_blocked_bottom_sheet_message">This presentation request has been blocked because the relying party could not be verified by your Wallet.\n\nYour personal information or other data has not been shared with this relying party.</string>
+    <string name="request_blocked_bottom_sheet_message">This presentation request has been blocked because the relying party could not be verified by your wallet.\n\nYour personal information or other data has not been shared with this relying party.</string>
     <string name="request_blocked_bottom_sheet_primary_button_text">@string/generic_close</string>
     <string name="request_user_image_notice">This request includes your portrait, which can be used as biometric data to identify you by your face.</string>
     <string name="request_bottom_sheet_user_image_title">Share your portrait?</string>
@@ -332,7 +328,7 @@
     <string name="dashboard_document_deferred_failed">Issuance failed</string>
     <string name="dashboard_document_revoked">Revoked</string>
     <string name="dashboard_document_suspended">Suspended</string>
-    <string name="dashboard_document_credentials_info_text">%d/%d</string>
+    <string name="dashboard_document_credentials_info_text">%1$d/%2$d</string>
 
     <string name="dashboard_bottom_sheet_bluetooth_title">Enable bluetooth?</string>
     <string name="dashboard_bottom_sheet_bluetooth_subtitle">Enable bluetooth to share your information using the Authenticate in person or online option</string>
@@ -343,9 +339,6 @@
     <string name="dashboard_bottom_sheet_deferred_document_pressed_subtitle">@string/generic_bottom_sheet_delete_subtitle</string>
     <string name="dashboard_bottom_sheet_deferred_document_pressed_primary_button_text">@string/generic_bottom_sheet_delete_primary_button_text</string>
     <string name="dashboard_bottom_sheet_deferred_document_pressed_secondary_button_text">@string/generic_bottom_sheet_delete_secondary_button_text</string>
-
-    <string name="dashboard_bottom_sheet_deferred_documents_ready_title">Documents issued</string>
-    <string name="dashboard_bottom_sheet_deferred_documents_ready_subtitle">New documents have been added to your wallet.</string>
 
     <string name="dashboard_bottom_sheet_revoked_document_dialog_title">Revoked or suspended documents</string>
     <string name="dashboard_bottom_sheet_revoked_document_dialog_subtitle">The issuers of the following documents have revoked or suspended them, so they cannot be used.</string>
@@ -411,6 +404,7 @@
 
     <!-- region Documents Screen -->
     <string name="documents_screen_title">Documents</string>
+    <string name="documents_screen_deferred_document_issued">%1$s has been issued.</string>
     <string name="documents_screen_search_label">@string/generic_search</string>
     <string name="documents_screen_search_no_results">No documents match your search. Try changing your search query or filters.</string>
     <!-- GRNET fork: the name of a person's PIDs, grouped in Documents, and of a PID in Android's selector. -->
@@ -503,7 +497,7 @@
     <string name="document_details_toolbar_action_reissue">Re-issue</string>
     <string name="document_details_toolbar_action_remove">Remove</string>
 
-    <string name="document_details_document_credentials_info_text">Instances remaining %d/%d</string>
+    <string name="document_details_document_credentials_info_text">Instances remaining %1$d/%2$d</string>
     <string name="document_details_main_section_text">DOCUMENT DATA</string>
     <string name="document_details_issuer_section_text">ISSUER DETAILS</string>
     <string name="document_details_issuer_card_unknown_issuer">@string/generic_unknown_issuer</string>
@@ -626,7 +620,7 @@
     <!--endregion-->
 
     <!-- region Issuance Qr Scan -->
-    <string name="issuance_qr_scan_title">Add document from QR</string>
+    <string name="issuance_qr_scan_title">@string/generic_scan_qr</string>
     <string name="issuance_qr_scan_subtitle">Scan a QR code provided from an issuer to add a digital document to your wallet.</string>
     <!--endregion-->
 
@@ -638,7 +632,10 @@
     <string name="issuance_document_offer_deferred_success_description">Your documents from %1$s have been requested. You will be notified when they have been issued to your wallet.</string>
     <string name="issuance_document_offer_deferred_success_primary_button_text">@string/generic_ok</string>
     <string name="issuance_document_offer_error_missing_pid_text">Wallet needs to be activated first with a National ID</string>
-    <string name="issuance_document_offer_error_invalid_txcode_format">Invalid transaction code format. Length should be between %1$d to %2$d digits and only numeric characters are allowed.</string>
+    <plurals name="issuance_document_offer_error_invalid_txcode_format">
+        <item quantity="one">Invalid transaction code format. Length should be between %1$d to %2$d digit and only numeric characters are allowed.</item>
+        <item quantity="other">Invalid transaction code format. Length should be between %1$d to %2$d digits and only numeric characters are allowed.</item>
+    </plurals>
     <string name="issuance_document_offer_error_no_document">Unable to fetch and process the credential offer</string>
     <string name="issuance_document_offer_error_issuer_not_configured">This offer comes from an issuer that this wallet is not set up to use</string>
 
@@ -653,10 +650,10 @@
     <!-- region Issuance Document Errors -->
     <string name="issuance_generic_error">Something went wrong issuing your document(s)</string>
     <string name="issuance_blocked_bottom_sheet_title">Issuance blocked</string>
-    <string name="issuance_blocked_bottom_sheet_message">This issuance request has been blocked because the provider could not be verified by your Wallet.\n\nYour personal information or other data has not been shared with this provider.</string>
+    <string name="issuance_blocked_bottom_sheet_message">This issuance request has been blocked because the provider could not be verified by your wallet.\n\nYour personal information or other data has not been shared with this provider.</string>
     <string name="issuance_blocked_bottom_sheet_primary_button_text">@string/generic_close</string>
     <string name="issuance_partially_blocked_bottom_sheet_title">Not all documents were added</string>
-    <string name="issuance_partially_blocked_bottom_sheet_message">Some documents were added to your Wallet. The rest were blocked because their provider could not be verified, and no data was shared for those.</string>
+    <string name="issuance_partially_blocked_bottom_sheet_message">Some documents were added to your wallet. The rest were blocked because their provider could not be verified, and no data was shared for those.</string>
     <string name="issuance_partially_blocked_bottom_sheet_primary_button_text">@string/generic_continue</string>
     <!--endregion-->
 
@@ -672,9 +669,9 @@
     <!--endregion-->
 
     <!-- region Transaction Categories -->
-    <string name="transaction_category_today">TODAY</string>">
-    <string name="transaction_category_this_week">THIS WEEK</string>">
-    <string name="transaction_category_month_year">MONTH</string>">
+    <string name="transaction_category_today">TODAY</string>
+    <string name="transaction_category_this_week">THIS WEEK</string>
+    <string name="transaction_category_month_year">MONTH</string>
     <!--endregion-->
 
 
@@ -713,8 +710,8 @@
     <string name="privacy_history_deletion_title">Previous data deletion requests for %1$s</string>
     <string name="privacy_history_report_title">Previous transaction reports for %1$s</string>
     <string name="privacy_history_relying_party_default_name">Relying party</string>
-    <string name="privacy_history_deletion_disclaimer">Data deletion requests are completed outside the Wallet; therefore their final outcome cannot be tracked.</string>
-    <string name="privacy_history_report_disclaimer">Transaction reports are completed outside the Wallet; therefore their final outcome cannot be tracked.</string>
+    <string name="privacy_history_deletion_disclaimer">Data deletion requests are completed outside the wallet; therefore their final outcome cannot be tracked.</string>
+    <string name="privacy_history_report_disclaimer">Transaction reports are completed outside the wallet; therefore their final outcome cannot be tracked.</string>
     <string name="privacy_history_deletion_intro">You have previously attempted to initiate a data deletion request with this Relying Party via the following methods:</string>
     <string name="privacy_history_report_intro">You have previously attempted to initiate a transaction report with the responsible data protection authority via the following methods:</string>
     <string name="privacy_history_deletion_empty">No previous data deletion request attempts for this transaction.</string>

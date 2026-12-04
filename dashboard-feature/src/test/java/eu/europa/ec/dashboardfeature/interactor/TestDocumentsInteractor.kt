@@ -32,21 +32,17 @@ import eu.europa.ec.businesslogic.validator.model.FilterableList
 import eu.europa.ec.businesslogic.validator.model.Filters
 import eu.europa.ec.businesslogic.validator.model.SortOrder
 import eu.europa.ec.corelogic.controller.DeleteDocumentPartialState
-import eu.europa.ec.corelogic.controller.IssueDeferredDocumentPartialState
 import eu.europa.ec.corelogic.controller.WalletCoreDocumentsController
-import eu.europa.ec.corelogic.model.DeferredDocumentDataDomain
 import eu.europa.ec.corelogic.model.DocumentCategories
 import eu.europa.ec.corelogic.model.DocumentCategory
 import eu.europa.ec.corelogic.model.DocumentIdentifier
-import eu.europa.ec.corelogic.model.FormatType
+import eu.europa.ec.corelogic.worker.DeferredIssuanceScheduler
 import eu.europa.ec.dashboardfeature.ui.documents.detail.model.DocumentIssuanceStateUi
 import eu.europa.ec.dashboardfeature.ui.documents.list.model.DocumentFilterIds
 import eu.europa.ec.dashboardfeature.ui.documents.list.model.DocumentUi
 import eu.europa.ec.dashboardfeature.ui.documents.list.model.DocumentsFilterableAttributes
-import eu.europa.ec.dashboardfeature.util.mockedPendingMdlUi
-import eu.europa.ec.dashboardfeature.util.mockedPendingPidUi
+import eu.europa.ec.eudi.wallet.document.DeferredDocument
 import eu.europa.ec.eudi.wallet.document.Document
-import eu.europa.ec.eudi.wallet.document.DocumentId
 import eu.europa.ec.eudi.wallet.document.IssuedDocument
 import eu.europa.ec.eudi.wallet.document.UnsignedDocument
 import eu.europa.ec.resourceslogic.R
@@ -69,11 +65,11 @@ import eu.europa.ec.uilogic.component.ListItemDataUi
 import eu.europa.ec.uilogic.component.ListItemMainContentDataUi
 import eu.europa.ec.uilogic.component.ListItemSupportingContentDataUi
 import eu.europa.ec.uilogic.component.ListItemTrailingContentDataUi
-import junit.framework.TestCase.assertEquals
-import junit.framework.TestCase.assertNotNull
-import kotlinx.coroutines.flow.emptyFlow
-import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.runBlocking
 import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -83,6 +79,7 @@ import org.mockito.MockitoAnnotations
 import org.mockito.kotlin.any
 import org.mockito.kotlin.eq
 import org.mockito.kotlin.mock
+import org.mockito.kotlin.never
 import org.mockito.kotlin.times
 import org.mockito.kotlin.verify
 import org.mockito.kotlin.whenever
@@ -110,6 +107,9 @@ class TestDocumentsInteractor {
     @Mock
     private lateinit var prefKeys: PrefKeys
 
+    @Mock
+    private lateinit var deferredIssuanceScheduler: DeferredIssuanceScheduler
+
     private lateinit var interactor: DocumentsInteractor
 
     private lateinit var closeable: AutoCloseable
@@ -120,6 +120,11 @@ class TestDocumentsInteractor {
     @Before
     fun before() {
         closeable = MockitoAnnotations.openMocks(this)
+        runBlocking {
+            whenever(deferredIssuanceScheduler.getFailedDocumentIds()).thenReturn(
+                emptySet()
+            )
+        }
 
         interactor = DocumentsInteractorImpl(
             resourceProvider = resourceProvider,
@@ -127,6 +132,7 @@ class TestDocumentsInteractor {
             filterValidator = filterValidator,
             configLogic = configLogic,
             prefKeys = prefKeys,
+            deferredIssuanceScheduler = deferredIssuanceScheduler,
         )
 
         whenever(resourceProvider.genericErrorMessage()).thenReturn(mockedGenericErrorMessage)
@@ -159,7 +165,7 @@ class TestDocumentsInteractor {
             isRevoked = isRevoked,
         )
 
-    // region deleteDocument
+    //region deleteDocument
     // Case 1:
     // walletCoreDocumentsController.getAllDocuments() returns a list of Documents
     // with a size of two.
@@ -210,6 +216,8 @@ class TestDocumentsInteractor {
                 // Then
                 assertEquals(expectedFlow, awaitItem())
             }
+            verify(walletCoreDocumentsController).deleteDocument(mockDocumentId)
+            verify(walletCoreDocumentsController, never()).deleteAllDocuments()
         }
     }
 
@@ -289,360 +297,6 @@ class TestDocumentsInteractor {
         }
     //endregion
 
-    //region tryIssuingDeferredDocumentsFlow
-
-    // Case 1:
-    // When issueDeferredDocument was called:
-    // 1. IssueDeferredDocumentPartialState.Issued was emitted, with
-    //  - successData, the successfully issued deferred document's DeferredDocumentData, and also,
-    // 2. IssueDeferredDocumentPartialState.Failed was emitted, with
-    //  - documentId, the failed deferred document's DocumentId.
-
-    // Case 1 Expected Result:
-    // DocumentInteractorRetryIssuingDeferredDocumentsPartialState.Result state, with
-    //  - successfullyIssuedDeferredDocuments: a list with the successfully issued deferred document's DeferredDocumentData,
-    //  - failedIssuedDeferredDocuments: a list with the failed deferred document's DocumentId.
-    @Test
-    fun `Given Case 1, When tryIssuingDeferredDocumentsFlow is called, Then Case 1 Expected Result is returned`() =
-        coroutineRule.runTest {
-            // Given
-            val mockDeferredPendingDocId1 = mockedPendingPidUi.documentId
-            val mockDeferredPendingType1 = mockedPendingPidUi.documentIdentifier.formatType
-            val mockDeferredPendingName1 = mockedPendingPidUi.documentName
-
-            val mockDeferredPendingDocId2 = mockedPendingMdlUi.documentId
-            val mockDeferredPendingType2 = mockedPendingMdlUi.documentIdentifier.formatType
-
-            val deferredDocuments: Map<DocumentId, FormatType> = mapOf(
-                mockDeferredPendingDocId1 to mockDeferredPendingType1,
-                mockDeferredPendingDocId2 to mockDeferredPendingType2
-            )
-            val successData = DeferredDocumentDataDomain(
-                documentId = mockDeferredPendingDocId1,
-                formatType = mockDeferredPendingType1,
-                docName = mockDeferredPendingName1
-            )
-
-            mockIssueDeferredDocumentCall(
-                docId = mockDeferredPendingDocId1,
-                response = IssueDeferredDocumentPartialState.Issued(
-                    deferredDocumentData = successData
-                )
-            )
-            mockIssueDeferredDocumentCall(
-                docId = mockDeferredPendingDocId2,
-                response = IssueDeferredDocumentPartialState.Failed(
-                    documentId = mockDeferredPendingDocId2,
-                    errorMessage = mockedPlainFailureMessage
-                )
-            )
-
-            // When
-            interactor.tryIssuingDeferredDocumentsFlow(deferredDocuments)
-                .runFlowTest {
-                    // Then
-                    val expectedResult =
-                        DocumentInteractorRetryIssuingDeferredDocumentsPartialState.Result(
-                            successfullyIssuedDeferredDocuments = listOf(successData),
-                            failedIssuedDeferredDocuments = listOf(mockDeferredPendingDocId2)
-                        )
-                    assertEquals(expectedResult, awaitItem())
-                }
-        }
-
-    // Case 2:
-    // IssueDeferredDocumentPartialState.Expired was emitted when issueDeferredDocument was called.
-
-    // Case 2 Expected Result:
-    // DocumentInteractorRetryIssuingDeferredDocumentsPartialState.Result with,
-    // - successfullyIssuedDeferredDocuments = emptyList.
-    // - failedIssuedDeferredDocuments = emptyList.
-    @Test
-    fun `Given Case 2, When tryIssuingDeferredDocumentsFlow is called, Then Case 2 Expected Result is returned`() =
-        coroutineRule.runTest {
-            // Given
-            val mockDeferredExpiredDocId = mockedPendingPidUi.documentId
-            val mockDeferredExpiredDocType = mockedPendingPidUi.documentIdentifier.formatType
-
-            val deferredDocuments: Map<DocumentId, FormatType> = mapOf(
-                mockDeferredExpiredDocId to mockDeferredExpiredDocType
-            )
-
-            mockIssueDeferredDocumentCall(
-                docId = mockDeferredExpiredDocId,
-                response = IssueDeferredDocumentPartialState.Expired(
-                    documentId = mockDeferredExpiredDocId
-                )
-            )
-
-            // When
-            interactor.tryIssuingDeferredDocumentsFlow(deferredDocuments)
-                .runFlowTest {
-                    // Then
-                    val expectedResult =
-                        DocumentInteractorRetryIssuingDeferredDocumentsPartialState.Result(
-                            successfullyIssuedDeferredDocuments = emptyList(),
-                            failedIssuedDeferredDocuments = emptyList()
-                        )
-                    assertEquals(expectedResult, awaitItem())
-                }
-        }
-
-    // Case 3:
-    // IssueDeferredDocumentPartialState.NotReady was emitted when issueDeferredDocument was called.
-
-    // Case 3 Expected Result:
-    // DocumentInteractorRetryIssuingDeferredDocumentsPartialState.Result with,
-    // - successfullyIssuedDeferredDocuments = emptyList.
-    // - failedIssuedDeferredDocuments = emptyList.
-    @Test
-    fun `Given Case 3, When tryIssuingDeferredDocumentsFlow is called, Then Case 3 Expected Result is returned`() =
-        coroutineRule.runTest {
-            val mockDeferredPendingDocId = mockedPendingPidUi.documentId
-            val mockDeferredPendingType = mockedPendingPidUi.documentIdentifier.formatType
-            val mockDeferredPendingName = mockedPendingPidUi.documentName
-
-            val deferredDocuments: Map<DocumentId, FormatType> = mapOf(
-                mockDeferredPendingDocId to mockDeferredPendingType
-            )
-            val successData = DeferredDocumentDataDomain(
-                documentId = mockDeferredPendingDocId,
-                formatType = mockDeferredPendingType,
-                docName = mockDeferredPendingName
-            )
-
-            mockIssueDeferredDocumentCall(
-                docId = mockDeferredPendingDocId,
-                response = IssueDeferredDocumentPartialState.NotReady(
-                    deferredDocumentData = successData
-                )
-            )
-
-            // When
-            interactor.tryIssuingDeferredDocumentsFlow(deferredDocuments).runFlowTest {
-                // Then
-                val expectedResult =
-                    DocumentInteractorRetryIssuingDeferredDocumentsPartialState.Result(
-                        successfullyIssuedDeferredDocuments = emptyList(),
-                        failedIssuedDeferredDocuments = emptyList()
-                    )
-                assertEquals(expectedResult, awaitItem())
-            }
-        }
-
-    // Case 4:
-    // walletCoreDocumentsController.issueDeferredDocument() throws an exception with a message.
-
-    // Case 4 Expected Result:
-    // DocumentInteractorRetryIssuingDeferredDocumentsPartialState.Failure state with exception's localized message.
-    @Test
-    fun `Given Case 4, When tryIssuingDeferredDocumentsFlow is called, Then Case 4 Expected Result is returned`() =
-        coroutineRule.runTest {
-            // Given
-            val mockDeferredPendingDocId = mockedPendingPidUi.documentId
-            val mockDeferredPendingType = mockedPendingPidUi.documentIdentifier.formatType
-
-            val deferredDocuments: Map<DocumentId, FormatType> = mapOf(
-                mockDeferredPendingDocId to mockDeferredPendingType
-            )
-            whenever(walletCoreDocumentsController.issueDeferredDocument(mockDeferredPendingDocId))
-                .thenThrow(mockedExceptionWithMessage)
-
-            // When
-            interactor.tryIssuingDeferredDocumentsFlow(deferredDocuments).runFlowTest {
-                // Then
-                assertEquals(
-                    DocumentInteractorRetryIssuingDeferredDocumentsPartialState.Failure(
-                        errorMessage = mockedExceptionWithMessage.localizedMessage!!
-                    ),
-                    awaitItem()
-                )
-            }
-        }
-
-    // Case 5:
-    // walletCoreDocumentsController.issueDeferredDocument() throws an exception with no message.
-
-    // Case 5 Expected Result:
-    // DocumentInteractorRetryIssuingDeferredDocumentsPartialState.Failure state with the generic error message.
-    @Test
-    fun `Given Case 5, When tryIssuingDeferredDocumentsFlow is called, Then Case 5 Expected Result is returned`() =
-        coroutineRule.runTest {
-            // Given
-            val mockDeferredPendingDocId = mockedPendingPidUi.documentId
-            val mockDeferredPendingType = mockedPendingPidUi.documentIdentifier.formatType
-
-            val deferredDocuments: Map<DocumentId, FormatType> = mapOf(
-                mockDeferredPendingDocId to mockDeferredPendingType
-            )
-            whenever(walletCoreDocumentsController.issueDeferredDocument(mockDeferredPendingDocId))
-                .thenThrow(mockedExceptionWithNoMessage)
-
-            // When
-            interactor.tryIssuingDeferredDocumentsFlow(deferredDocuments).runFlowTest {
-                // Then
-                assertEquals(
-                    DocumentInteractorRetryIssuingDeferredDocumentsPartialState.Failure(
-                        errorMessage = mockedGenericErrorMessage
-                    ),
-                    awaitItem()
-                )
-            }
-        }
-
-    // Case 6:
-    // emptyFlow was returned when issueDeferredDocument was called.
-
-    // Case 6 Expected Result:
-    // DocumentInteractorRetryIssuingDeferredDocumentsPartialState.Result state.
-    @Test
-    fun `Given Case 6, When tryIssuingDeferredDocumentsFlow is called, Then Case 6 Expected Result is returned`() =
-        coroutineRule.runTest {
-            // Given
-            val mockDeferredPendingDocId = mockedPendingPidUi.documentId
-            val mockDeferredPendingType = mockedPendingPidUi.documentIdentifier.formatType
-
-            val deferredDocuments: Map<DocumentId, FormatType> = mapOf(
-                mockDeferredPendingDocId to mockDeferredPendingType
-            )
-            whenever(walletCoreDocumentsController.issueDeferredDocument(mockDeferredPendingDocId))
-                .thenReturn(emptyFlow())
-
-            // When
-            interactor.tryIssuingDeferredDocumentsFlow(deferredDocuments).runFlowTest {
-                // Then
-                val expectedResult =
-                    DocumentInteractorRetryIssuingDeferredDocumentsPartialState.Result(
-                        successfullyIssuedDeferredDocuments = emptyList(),
-                        failedIssuedDeferredDocuments = listOf(mockDeferredPendingDocId)
-                    )
-                assertEquals(expectedResult, awaitItem())
-            }
-        }
-
-    // A trust-caused deferred failure (IssueDeferredDocumentPartialState.IssuerNotTrusted) is
-    // terminal: the pending document is deleted (so the polling loop stops retrying it) and it
-    // is never reported as a failed deferred document.
-    @Test
-    fun `Given a deferred document from an untrusted issuer, When tryIssuingDeferredDocumentsFlow is called, Then the document is deleted and not reported as failed`() =
-        coroutineRule.runTest {
-            // Given
-            val mockDeferredUntrustedDocId = mockedPendingPidUi.documentId
-            val mockDeferredUntrustedType = mockedPendingPidUi.documentIdentifier.formatType
-
-            val deferredDocuments: Map<DocumentId, FormatType> = mapOf(
-                mockDeferredUntrustedDocId to mockDeferredUntrustedType
-            )
-
-            mockIssueDeferredDocumentCall(
-                docId = mockDeferredUntrustedDocId,
-                response = IssueDeferredDocumentPartialState.IssuerNotTrusted(
-                    documentId = mockDeferredUntrustedDocId
-                )
-            )
-            // A completing flow — the shared toFlow()/StateFlow stub never completes, which would
-            // hang the SUT's deleteDocument(...).lastOrNull().
-            whenever(walletCoreDocumentsController.deleteDocument(mockDeferredUntrustedDocId))
-                .thenReturn(flowOf(DeleteDocumentPartialState.Success))
-
-            // When
-            interactor.tryIssuingDeferredDocumentsFlow(deferredDocuments)
-                .runFlowTest {
-                    // Then
-                    val expectedResult =
-                        DocumentInteractorRetryIssuingDeferredDocumentsPartialState.Result(
-                            successfullyIssuedDeferredDocuments = emptyList(),
-                            failedIssuedDeferredDocuments = emptyList()
-                        )
-                    assertEquals(expectedResult, awaitItem())
-                    verify(walletCoreDocumentsController)
-                        .deleteDocument(mockDeferredUntrustedDocId)
-                }
-        }
-
-    // Case 7:
-    // Empty state was returned when onFilterStateChange is collected.
-
-    // Case 7 Expected Result:
-    // DocumentInteractorFilterPartialState.FilterApplyResult state with empty documents.
-    @Test
-    fun `Given Case 7, When onFilterStateChange is called, Then Case 7 Expected Result is returned`() =
-        coroutineRule.runTest {
-            mockOnFilterChangedEvent(
-                FilterValidatorPartialState.FilterListResult.FilterListEmptyResult(
-                    updatedFilters = Filters.emptyFilters(), allDefaultFiltersAreSelected = false
-                )
-            )
-
-            interactor.onFilterStateChange().runFlowTest {
-                val state = awaitItem()
-                assertTrue(state is DocumentInteractorFilterPartialState.FilterApplyResult)
-                assertTrue(state.documents.isEmpty())
-            }
-        }
-
-    // Case 8:
-    // Valid state with documents was returned when onFilterStateChange is collected.
-
-    // Case 8 Expected Result:
-    // DocumentInteractorFilterPartialState.FilterApplyResult state with correct data.
-    @Test
-    fun `Given Case 8, When onFilterStateChange is called, Then Case 8 Expected Result is returned`() =
-        coroutineRule.runTest {
-            mockOnFilterChangedEvent(
-                FilterValidatorPartialState.FilterListResult.FilterApplyResult(
-                    filteredList = FilterableList(items = listOf(mockFilterableItem)),
-                    allDefaultFiltersAreSelected = false,
-                    updatedFilters = Filters.emptyFilters()
-                )
-            )
-
-            interactor.onFilterStateChange().runFlowTest {
-                val state = awaitItem()
-                assertTrue(state is DocumentInteractorFilterPartialState.FilterApplyResult)
-                assertEquals(state.documents.first().second.first().documentCategory.id, 1)
-                assertEquals(
-                    (state.documents.first().second.first().uiData.mainContentData as ListItemMainContentDataUi.Text).text,
-                    "test"
-                )
-            }
-        }
-
-    // Case 9:
-    // Updated filters state was returned when onFilterStateChange is collected.
-
-    // Case 9 Expected Result:
-    // DocumentInteractorFilterPartialState.FilterUpdateResult state with updated ui filters.
-    @Test
-    fun `Given Case 9, When onFilterStateChange is called, Then Case 9 Expected Result is returned`() =
-        coroutineRule.runTest {
-            mockOnFilterChangedEvent(
-                FilterValidatorPartialState.FilterUpdateResult(updatedFilters = mockFilters)
-            )
-
-            interactor.onFilterStateChange().runFlowTest {
-                val state = awaitItem()
-                assertTrue(state is DocumentInteractorFilterPartialState.FilterUpdateResult)
-                assertEquals(state.filters.size, mockFilters.filterGroups.size)
-                assertEquals(
-                    (state.filters.first().header.mainContentData as ListItemMainContentDataUi.Text).text,
-                    mockFilters.filterGroups.first().name
-                )
-                assertEquals(
-                    state.filters.first().nestedItems.size,
-                    mockFilters.filterGroups.first().filters.size
-                )
-                assertEquals(false, state.filters.first().isExpanded)
-                val trailingContent = state.filters.first().header.trailingContentData
-                val trailingIcon = trailingContent as ListItemTrailingContentDataUi.Icon
-                assertEquals(
-                    AppIcons.KeyboardArrowDown,
-                    trailingIcon.iconData
-                )
-            }
-        }
-
-    //endregion
 
     //region getDocuments
 
@@ -672,6 +326,7 @@ class TestDocumentsInteractor {
     @Test
     fun `Given a suspended document, When getDocuments is called, Then it is labelled suspended and stays blocked`() {
         coroutineRule.runTest {
+            // Given
             mockShowBatchIssuanceCounterPreference(response = true)
             mockGetDocumentsBaseCalls(
                 documents = getMockedFullDocuments(),
@@ -682,7 +337,9 @@ class TestDocumentsInteractor {
             mockGetDocumentsResourceStrings()
             whenever(resourceProvider.getString(R.string.dashboard_document_suspended)).thenReturn("Suspended")
 
+            // When
             interactor.getDocuments().runFlowTest {
+                // Then
                 val state = awaitItem()
                 assertTrue(state is DocumentInteractorGetDocumentsPartialState.Success)
                 val payload = state.allDocuments.items.first().payload as DocumentUi
@@ -845,7 +502,124 @@ class TestDocumentsInteractor {
     }
     //endregion
 
-    //region onFilterStateChange filter-group mapping
+    /**
+     * Case 7:
+     * 1. No document matches the applied filters.
+     *
+     * Case 7 Expected Result:
+     * The interactor emits an applied result with an empty document list.
+     */
+    @Test
+    fun `Given Case 7, When onFilterStateChange is called, Then Case 7 Expected Result is returned`() =
+        coroutineRule.runTest {
+            // Given
+            mockOnFilterChangedEvent(
+                FilterValidatorPartialState.FilterListResult.FilterListEmptyResult(
+                    updatedFilters = Filters.emptyFilters(),
+                    allDefaultFiltersAreSelected = false,
+                )
+            )
+
+            // When
+            interactor.onFilterStateChange().runFlowTest {
+                // Then
+                assertEquals(
+                    DocumentInteractorFilterPartialState.FilterApplyResult(
+                        documents = emptyList(),
+                        filters = emptyList(),
+                        allDefaultFiltersAreSelected = false,
+                    ),
+                    awaitItem(),
+                )
+            }
+        }
+
+    /**
+     * Case 8:
+     * 1. The validator returns an Education document followed by a Government document.
+     *
+     * Case 8 Expected Result:
+     * The document list uses category order and preserves the contents of each matching document.
+     */
+    @Test
+    fun `Given Case 8, When onFilterStateChange is called, Then Case 8 Expected Result is returned`() =
+        coroutineRule.runTest {
+            // Given
+            val educationDocument =
+                stubDocumentUi().copy(documentCategory = DocumentCategory.Education)
+            val educationItem = mockFilterableItem.copy(payload = educationDocument)
+            mockOnFilterChangedEvent(
+                FilterValidatorPartialState.FilterListResult.FilterApplyResult(
+                    filteredList = FilterableList(
+                        items = listOf(
+                            educationItem,
+                            mockFilterableItem
+                        )
+                    ),
+                    allDefaultFiltersAreSelected = false,
+                    updatedFilters = Filters.emptyFilters(),
+                )
+            )
+
+            // When
+            interactor.onFilterStateChange().runFlowTest {
+                // Then
+                val state = awaitItem()
+                assertTrue(state is DocumentInteractorFilterPartialState.FilterApplyResult)
+                assertEquals(
+                    listOf(
+                        DocumentCategory.Government to listOf(mockFilterableItem.payload),
+                        DocumentCategory.Education to listOf(educationDocument),
+                    ),
+                    state.documents,
+                )
+            }
+        }
+
+    /**
+     * Case 9:
+     * 1. The validator updates a group with two filter options.
+     *
+     * Case 9 Expected Result:
+     * The group keeps its name and options and starts collapsed with a down arrow.
+     */
+    @Test
+    fun `Given Case 9, When onFilterStateChange is called, Then Case 9 Expected Result is returned`() =
+        coroutineRule.runTest {
+            // Given
+            val filterGroup = mockFilters.filterGroups.single()
+            mockOnFilterChangedEvent(
+                FilterValidatorPartialState.FilterUpdateResult(updatedFilters = mockFilters)
+            )
+
+            // When
+            interactor.onFilterStateChange().runFlowTest {
+                // Then
+                val state = awaitItem()
+                assertTrue(state is DocumentInteractorFilterPartialState.FilterUpdateResult)
+                val group = state.filters.single()
+                assertFalse(group.isExpanded)
+                assertEquals(filterGroup.id, group.header.itemId)
+                assertEquals(
+                    ListItemMainContentDataUi.Text(filterGroup.name),
+                    group.header.mainContentData
+                )
+                assertEquals(
+                    ListItemTrailingContentDataUi.Icon(iconData = AppIcons.KeyboardArrowDown),
+                    group.header.trailingContentData,
+                )
+                assertEquals(
+                    filterGroup.filters.map { filter ->
+                        filter.id to ListItemMainContentDataUi.Text(
+                            filter.name
+                        )
+                    },
+                    group.nestedItems.map { item ->
+                        item.header.itemId to item.header.mainContentData
+                    },
+                )
+            }
+        }
 
     @Test
     fun `Given a FilterApplyResult with all four group types, When onFilterStateChange emits it, Then Checkbox and RadioButton trailing types are mapped for each`() {
@@ -943,7 +717,7 @@ class TestDocumentsInteractor {
     //region initializeFilters
 
     @Test
-    fun `When initializeFilters is called, Then filterValidator#initializeValidator is invoked`() {
+    fun `Given a filterable list, When initializeFilters is called, Then filterValidator#initializeValidator is invoked`() {
         // Given
         whenever(resourceProvider.getString(any())).thenReturn("mocked")
         val list = FilterableList(items = emptyList())
@@ -962,6 +736,45 @@ class TestDocumentsInteractor {
 
     //region getDocuments — UnsignedDocument & expired
 
+    /**
+     * 1. The scheduler reports a failure for only one of two retained Deferred documents.
+     *
+     * Expected result:
+     * Only the ID in the current failure snapshot renders Failed.
+     */
+    @Test
+    fun `Given a failure for one ID, When documents load, Then Failed and Pending are rendered independently`() =
+        coroutineRule.runTest {
+            // Given
+            val failedId = "failed"
+            val pendingId = "pending"
+            val failed = mock<DeferredDocument>()
+            whenever(failed.id).thenReturn(failedId)
+            whenever(failed.name).thenReturn("Failed")
+            whenever(failed.format).thenReturn(mockedMdocPidFormat)
+            val pending = mock<DeferredDocument>()
+            whenever(pending.id).thenReturn(pendingId)
+            whenever(pending.name).thenReturn("Pending")
+            whenever(pending.format).thenReturn(mockedMdocPidFormat)
+            mockShowBatchIssuanceCounterPreference(false)
+            mockGetDocumentsBaseCalls(listOf(failed, pending), mainPid = null)
+            mockGetDocumentsResourceStrings()
+            whenever(deferredIssuanceScheduler.getFailedDocumentIds()).thenReturn(setOf(failedId))
+
+            // When
+            interactor.getDocuments().runFlowTest {
+                val state = awaitItem() as DocumentInteractorGetDocumentsPartialState.Success
+
+                // Then
+                val states = state.allDocuments.items.map { item -> item.payload as DocumentUi }
+                    .associate { document ->
+                        document.uiData.itemId to document.documentIssuanceState
+                    }
+                assertEquals(DocumentIssuanceStateUi.Failed, states[failedId])
+                assertEquals(DocumentIssuanceStateUi.Pending, states[pendingId])
+            }
+        }
+
     @Test
     fun `Given an UnsignedDocument among getAllDocuments, When getDocuments is called, Then it is mapped with Pending state`() {
         coroutineRule.runTest {
@@ -977,7 +790,6 @@ class TestDocumentsInteractor {
 
             whenever(walletCoreDocumentsController.getMainPidDocument())
                 .thenReturn(mockedFullDocuments[0])
-            // Cast to List<Document> since both IssuedDocument and UnsignedDocument implement Document.
             @Suppress("UNCHECKED_CAST")
             whenever(walletCoreDocumentsController.getAllDocuments())
                 .thenReturn(mockedFullDocuments + listOf(unsignedDoc) as List<Document>)
@@ -1018,10 +830,13 @@ class TestDocumentsInteractor {
         }
     }
 
+    /**
+     * Given a PID whose credential expired in the past.
+     */
     @Test
     fun `Given an expired IssuedDocument, When getDocuments is called, Then documentIssuanceState is Expired`() {
         coroutineRule.runTest {
-            // Given a PID whose credential expired in the past.
+            // Given
             mockShowBatchIssuanceCounterPreference(response = true)
             val expiredPid = getMockedFullPid().copy(
                 validUntil = Result.success(Instant.parse("2020-01-01T00:00:00Z")),
@@ -1081,7 +896,7 @@ class TestDocumentsInteractor {
     //region getFilters lambdas
 
     @Test
-    fun `When getFilters is called, Then the expected static filter groups are returned`() {
+    fun `Given the filter strings, When getFilters is called, Then the expected static filter groups are returned`() {
         // Given
         whenever(resourceProvider.getString(any())).thenReturn("mocked")
 
@@ -1106,7 +921,7 @@ class TestDocumentsInteractor {
     }
 
     @Test
-    fun `When the default sort selector is applied, Then it returns the normalized document name`() {
+    fun `Given the default sort filter, When its selector is applied, Then it returns the normalized document name`() {
         // Given
         whenever(resourceProvider.getString(any())).thenReturn("mocked")
         val attrs = documentsAttributes(
@@ -1118,7 +933,7 @@ class TestDocumentsInteractor {
         val defaultSort =
             sort.filters[0].filterableAction as FilterAction.Sort<DocumentsFilterableAttributes, String>
 
-        // When + Then
+        // Then
         assertEquals(
             listOf(DocumentFilterIds.FILTER_SORT_DEFAULT),
             sort.filters.map { it.id },
@@ -1127,7 +942,7 @@ class TestDocumentsInteractor {
     }
 
     @Test
-    fun `When the issuer filter predicate is applied, Then it matches by issuer name`() {
+    fun `Given issuer filter items, When the issuer filter predicate is applied, Then it matches by issuer name`() {
         // Given
         whenever(resourceProvider.getString(any())).thenReturn("mocked")
         val group = interactor.getFilters().filterGroups.first {
@@ -1143,14 +958,14 @@ class TestDocumentsInteractor {
         val otherFilter =
             FilterItem(id = "Other", name = "Other", selected = true, isDefault = false)
 
-        // When + Then
+        // Then
         assertTrue(action.predicate(documentsAttributes(issuer = "Acme"), acmeFilter))
         assertTrue(!action.predicate(documentsAttributes(issuer = "Other"), acmeFilter))
         assertTrue(action.predicate(documentsAttributes(issuer = "Other"), otherFilter))
     }
 
     @Test
-    fun `When the category filter predicate is applied, Then it matches by category id`() {
+    fun `Given category filter items, When the category filter predicate is applied, Then it matches by category id`() {
         // Given
         whenever(resourceProvider.getString(any())).thenReturn("mocked")
         val group = interactor.getFilters().filterGroups.first {
@@ -1175,13 +990,13 @@ class TestDocumentsInteractor {
             isDefault = false,
         )
 
-        // When + Then
+        // Then
         assertTrue(action.predicate(documentsAttributes(category = category), matchFilter))
         assertTrue(!action.predicate(documentsAttributes(category = category), nonMatchFilter))
     }
 
     @Test
-    fun `When the state filter predicate is applied, Then VALID EXPIRED REVOKED and else arms all evaluate`() {
+    fun `Given valid, expired, revoked and other filter items, When the state filter predicate is applied, Then the valid, expired, revoked and else arms all evaluate`() {
         // Given
         whenever(resourceProvider.getString(any())).thenReturn("mocked")
         val group = interactor.getFilters().filterGroups.first {
@@ -1229,7 +1044,7 @@ class TestDocumentsInteractor {
             )
         val revoked = documentsAttributes(expiryDate = null, isRevoked = true)
 
-        // When + Then
+        // Then
         assertTrue(action.predicate(valid, validFilter))
         assertTrue(action.predicate(nullExpiry, validFilter))
         assertTrue(!action.predicate(revoked, validFilter))
@@ -1247,8 +1062,11 @@ class TestDocumentsInteractor {
     //region addDynamicFilters default parameter
     // The interface declares `filters: Filters = Filters.emptyFilters()`. Calling without
     // the filters argument exercises the default-parameter synthetic.
+    /**
+     * The default filters is Filters.emptyFilters(), which has empty filterGroups.
+     */
     @Test
-    fun `When addDynamicFilters is called without filters, Then the default emptyFilters is used`() {
+    fun `Given documents and no filters argument, When addDynamicFilters is called, Then the default emptyFilters is used`() {
         // Given
         whenever(resourceProvider.getString(any())).thenReturn("mocked")
         val documents = FilterableList(items = emptyList())
@@ -1257,7 +1075,6 @@ class TestDocumentsInteractor {
         val result = interactor.addDynamicFilters(documents = documents)
 
         // Then
-        // Default filters is Filters.emptyFilters() which has empty filterGroups.
         assertEquals(0, result.filterGroups.size)
     }
     //endregion
@@ -1301,7 +1118,7 @@ class TestDocumentsInteractor {
 
     @Test
     @Suppress("UNCHECKED_CAST") // FilterAction.Filter<T> is erased at runtime — the test asserts the predicate type from the filter group definition.
-    fun `When the period filter predicates are applied, Then default issuance and expiry-window predicates evaluate as expected`() {
+    fun `Given documents expiring at different times, When the period filter predicates are applied, Then the default issuance and expiry-window predicates evaluate as expected`() {
         // Given
         whenever(resourceProvider.getString(any())).thenReturn("mocked")
         val periodGroup = interactor.getFilters().filterGroups.first {
@@ -1336,7 +1153,7 @@ class TestDocumentsInteractor {
             expiryDate = Instant.now().plus(365, ChronoUnit.DAYS),
         )
 
-        // When + Then
+        // Then
         assertTrue(defaultPred.predicate(expired, dummyFilter))
         assertTrue(next7Pred.predicate(tomorrow, dummyFilter))
         assertTrue(!next7Pred.predicate(farFuture, dummyFilter))
@@ -1363,19 +1180,7 @@ class TestDocumentsInteractor {
     // These tests verify the simple delegation methods to filterValidator.
 
     @Test
-    fun `When updateLists is called, Then filterValidator#updateLists is invoked`() {
-        // Given
-        val list = FilterableList(items = emptyList())
-
-        // When
-        interactor.updateLists(filterableList = list)
-
-        // Then
-        verify(filterValidator, times(1)).updateLists(list)
-    }
-
-    @Test
-    fun `When applySearch is called, Then filterValidator#applySearch is invoked`() {
+    fun `Given a search query, When applySearch is called, Then filterValidator#applySearch is invoked`() {
         // When
         interactor.applySearch(query = "abc")
 
@@ -1384,7 +1189,7 @@ class TestDocumentsInteractor {
     }
 
     @Test
-    fun `When revertFilters is called, Then filterValidator#revertFilters is invoked`() {
+    fun `Given a filter validator, When revertFilters is called, Then filterValidator#revertFilters is invoked`() {
         // When
         interactor.revertFilters()
 
@@ -1393,7 +1198,7 @@ class TestDocumentsInteractor {
     }
 
     @Test
-    fun `When updateFilter is called, Then filterValidator#updateFilter is invoked`() {
+    fun `Given a group id and a filter id, When updateFilter is called, Then filterValidator#updateFilter is invoked`() {
         // When
         interactor.updateFilter(filterGroupId = "groupId", filterId = "filterId")
 
@@ -1403,7 +1208,7 @@ class TestDocumentsInteractor {
     }
 
     @Test
-    fun `When updateSort is called, Then filterValidator#updateSort is invoked`() {
+    fun `Given a sort id, When updateSort is called, Then filterValidator#updateSort is invoked`() {
         // When
         interactor.updateSort(filterId = "sortId")
 
@@ -1413,7 +1218,7 @@ class TestDocumentsInteractor {
     }
 
     @Test
-    fun `When applyFilters is called, Then filterValidator#applyFilters is invoked`() {
+    fun `Given a filter validator, When applyFilters is called, Then filterValidator#applyFilters is invoked`() {
         // When
         interactor.applyFilters()
 
@@ -1422,7 +1227,7 @@ class TestDocumentsInteractor {
     }
 
     @Test
-    fun `When resetFilters is called, Then filterValidator#resetFilters is invoked`() {
+    fun `Given a filter validator, When resetFilters is called, Then filterValidator#resetFilters is invoked`() {
         // When
         interactor.resetFilters()
 
@@ -1483,14 +1288,6 @@ class TestDocumentsInteractor {
 
     private fun mockDeleteDocumentCall(response: DeleteDocumentPartialState) {
         whenever(walletCoreDocumentsController.deleteDocument(anyString()))
-            .thenReturn(response.toFlow())
-    }
-
-    private fun mockIssueDeferredDocumentCall(
-        docId: DocumentId,
-        response: IssueDeferredDocumentPartialState,
-    ) {
-        whenever(walletCoreDocumentsController.issueDeferredDocument(docId))
             .thenReturn(response.toFlow())
     }
 

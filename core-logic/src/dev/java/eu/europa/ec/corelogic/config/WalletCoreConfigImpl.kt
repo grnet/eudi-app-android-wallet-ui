@@ -19,6 +19,7 @@ package eu.europa.ec.corelogic.config
 import android.content.Context
 import eu.europa.ec.corelogic.BuildConfig
 import eu.europa.ec.corelogic.extension.getX509CertificateFromRaw
+import eu.europa.ec.corelogic.extension.setEnforcement
 import eu.europa.ec.corelogic.model.DocumentIdentifier
 import eu.europa.ec.corelogic.provider.RegistrationCheckProvider
 import eu.europa.ec.corelogic.transactiondata.ScaPaymentTransactionType
@@ -133,6 +134,9 @@ internal class WalletCoreConfigImpl(
         runBlocking { registrationCheckProvider.isEnabled() }
     }
 
+    override val readerAuthenticationEnforcement: ReaderAuthenticationEnforcement
+        get() = ReaderAuthenticationEnforcement.ENFORCE_IF_PRESENT
+
     override val config: EudiWalletConfig
         get() {
             if (_config == null) {
@@ -229,7 +233,7 @@ internal class WalletCoreConfigImpl(
                         // GRNET fork: the EU lists, then GRNET's anchors, as for issuers. Not
                         // trustedCertificates(), which would replace the lists, not add to them.
                         trustSource(grnetTrust.source)
-                        enforceIfPresent()
+                        setEnforcement(readerAuthenticationEnforcement)
                     }
 
                     configureWrpRegistrationPolicy(

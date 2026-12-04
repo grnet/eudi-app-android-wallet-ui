@@ -27,8 +27,25 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.security.cert.CertPathValidatorException
+import java.security.cert.CertificateExpiredException
+import java.security.cert.CertificateNotYetValidException
 
 class TestThrowableExtensions {
+
+    @Test(timeout = 5_000)
+    fun `Given a cause cycle, When checking for an invalid reader signature, Then false`() {
+        // Given
+        val first = IllegalStateException()
+        val second = RuntimeException(first)
+        first.initCause(second)
+
+        // When
+        val hasInvalidSignature = first.hasInvalidReaderSignature()
+
+        // Then
+        assertFalse(hasInvalidSignature)
+    }
 
     //region toUntrustedIssuerReasonOrNull
 
@@ -50,7 +67,7 @@ class TestThrowableExtensions {
     }
 
     @Test
-    fun `missing signed metadata is an access-certificate refusal`() {
+    fun `Given missing signed metadata, When toUntrustedIssuerReasonOrNull is called, Then an access-certificate refusal is returned`() {
         // Given
         val failure = CredentialIssuerMetadataError.MissingSignedMetadata()
 
@@ -62,7 +79,7 @@ class TestThrowableExtensions {
     }
 
     @Test
-    fun `invalid signed metadata is an access-certificate refusal`() {
+    fun `Given invalid signed metadata, When toUntrustedIssuerReasonOrNull is called, Then an access-certificate refusal is returned`() {
         // Given
         val failure = CredentialIssuerMetadataError.InvalidSignedMetadata(
             cause = RuntimeException("bad signature")
@@ -76,7 +93,7 @@ class TestThrowableExtensions {
     }
 
     @Test
-    fun `a registration policy failure is a registration-certificate refusal`() {
+    fun `Given a registration policy failure, When toUntrustedIssuerReasonOrNull is called, Then a registration-certificate refusal is returned`() {
         // Given
         val failure = AuthorizationPolicyValidationError.MissingIssuerInfo()
 
@@ -88,7 +105,7 @@ class TestThrowableExtensions {
     }
 
     @Test
-    fun `a missing registration certificate is a registration-certificate refusal`() {
+    fun `Given a missing registration certificate, When toUntrustedIssuerReasonOrNull is called, Then a registration-certificate refusal is returned`() {
         // Given
         val failure = AuthorizationPolicyValidationError.MissingRegistrationCertificate()
 
@@ -125,7 +142,7 @@ class TestThrowableExtensions {
     // A credential-offer failure carries its error in a property rather than in `cause`, so the
     // walk has to descend into the issuer-metadata reason to reach the refusal.
     @Test
-    fun `a refusal behind an offer request error is found through the metadata reason`() {
+    fun `Given a refusal behind an offer request error, When toUntrustedIssuerReasonOrNull is called, Then it is found through the metadata reason`() {
         // Given
         val failure = CredentialOfferRequestException(
             error = CredentialOfferRequestError.UnableToResolveCredentialIssuerMetadata(
@@ -141,7 +158,7 @@ class TestThrowableExtensions {
     }
 
     @Test
-    fun `an offer request error unrelated to trust yields no refusal`() {
+    fun `Given an offer request error unrelated to trust, When toUntrustedIssuerReasonOrNull is called, Then no refusal is returned`() {
         // Given
         val failure = CredentialOfferRequestException(
             error = CredentialOfferRequestError.NonParseableCredentialOffer(
@@ -157,7 +174,7 @@ class TestThrowableExtensions {
     }
 
     @Test
-    fun `an unrelated failure yields no refusal`() {
+    fun `Given an unrelated failure, When toUntrustedIssuerReasonOrNull is called, Then no refusal is returned`() {
         // Given
         val failure = RuntimeException("no network")
 
@@ -170,12 +187,234 @@ class TestThrowableExtensions {
 
     //endregion
 
+    /** A trust check that produced no result (an unreachable trust list) is asked again. */
+    @Test
+    fun `Given a refusal without a cause, When isDeferredTrustVerdict is called, Then false`() {
+        // Given
+        val failure = IssuerNotTrustedException(message = "no trust result")
+
+        // When
+        val isVerdict = failure.isDeferredTrustVerdict()
+
+        // Then
+        assertFalse(isVerdict)
+    }
+
+    @Test
+    fun `Given a refusal with a chain cause, When isDeferredTrustVerdict is called, Then true`() {
+        // Given
+        val failure = mockedIssuerNotTrustedException
+
+        // When
+        val isVerdict = failure.isDeferredTrustVerdict()
+
+        // Then
+        assertTrue(isVerdict)
+    }
+
+    /**
+     * 1. The issuer refusal is caused by a certificate that is not valid yet.
+     *
+     * Expected result:
+     * false, because a wrong device clock can cause it.
+     */
+    @Test
+    fun `Given a not-yet-valid certificate, When isDeferredTrustVerdict is called, Then false`() {
+        // Given
+        val failure = issuerRefusal(CertificateNotYetValidException("not yet valid"))
+
+        // When
+        val isVerdict = failure.isDeferredTrustVerdict()
+
+        // Then
+        assertFalse(isVerdict)
+    }
+
+    @Test
+    fun `Given a nested expired certificate, When isDeferredTrustVerdict is called, Then false`() {
+        // Given
+        val failure = issuerRefusal(
+            RuntimeException("chain", CertificateExpiredException("expired"))
+        )
+
+        // When
+        val isVerdict = failure.isDeferredTrustVerdict()
+
+        // Then
+        assertFalse(isVerdict)
+    }
+
+    @Test
+    fun `Given a path refused as expired, When isDeferredTrustVerdict is called, Then false`() {
+        // Given
+        val failure = issuerRefusal(
+            pathValidationError(CertPathValidatorException.BasicReason.EXPIRED)
+        )
+
+        // When
+        val isVerdict = failure.isDeferredTrustVerdict()
+
+        // Then
+        assertFalse(isVerdict)
+    }
+
+    @Test
+    fun `Given a path not yet valid, When isDeferredTrustVerdict is called, Then false`() {
+        // Given
+        val failure = issuerRefusal(
+            pathValidationError(CertPathValidatorException.BasicReason.NOT_YET_VALID)
+        )
+
+        // When
+        val isVerdict = failure.isDeferredTrustVerdict()
+
+        // Then
+        assertFalse(isVerdict)
+    }
+
+    @Test
+    fun `Given a path refused as revoked, When isDeferredTrustVerdict is called, Then true`() {
+        // Given
+        val failure = issuerRefusal(
+            pathValidationError(CertPathValidatorException.BasicReason.REVOKED)
+        )
+
+        // When
+        val isVerdict = failure.isDeferredTrustVerdict()
+
+        // Then
+        assertTrue(isVerdict)
+    }
+
+    @Test
+    fun `Given a registration policy failure, When isDeferredTrustVerdict is called, Then true`() {
+        // Given
+        val failure = AuthorizationPolicyValidationError.MissingIssuerInfo()
+
+        // When
+        val isVerdict = failure.isDeferredTrustVerdict()
+
+        // Then
+        assertTrue(isVerdict)
+    }
+
+    /** Signed metadata that cannot be verified is asked again. */
+    @Test
+    fun `Given invalid signed metadata, When isDeferredTrustVerdict is called, Then false`() {
+        // Given
+        val failure = CredentialIssuerMetadataError.InvalidSignedMetadata(
+            cause = RuntimeException("bad signature")
+        )
+
+        // When
+        val isVerdict = failure.isDeferredTrustVerdict()
+
+        // Then
+        assertFalse(isVerdict)
+    }
+
+    /**
+     * 1. A refusal with a chain cause and a registration policy failure, each wrapped twice.
+     * 2. A refusal without a cause, wrapped twice.
+     *
+     * Expected result:
+     * The same results as unwrapped: true, true and false.
+     */
+    @Test
+    fun `Given wrapped failures, When isDeferredTrustVerdict is called, Then each is unchanged`() {
+        // Given
+        val chainRefusal = wrapped(mockedIssuerNotTrustedException)
+        val policyFailure = wrapped(AuthorizationPolicyValidationError.MissingIssuerInfo())
+        val noResult = wrapped(IssuerNotTrustedException(message = "no trust result"))
+
+        // When
+        val results = listOf(chainRefusal, policyFailure, noResult)
+            .map { it.isDeferredTrustVerdict() }
+
+        // Then
+        assertEquals(listOf(true, true, false), results)
+    }
+
+    @Test
+    fun `Given an unrelated failure, When isDeferredTrustVerdict is called, Then false`() {
+        // Given
+        val failure = RuntimeException("no network")
+
+        // When
+        val isVerdict = failure.isDeferredTrustVerdict()
+
+        // Then
+        assertFalse(isVerdict)
+    }
+
+    @Test
+    fun `Given invalid_transaction_id, When isUnknownDeferredTransaction is called, Then true`() {
+        // Given
+        val failure = IllegalStateException("invalid_transaction_id")
+
+        // When
+        val isUnknown = failure.isUnknownDeferredTransaction()
+
+        // Then
+        assertTrue(isUnknown)
+    }
+
+    @Test
+    fun `Given invalid_token, When isUnknownDeferredTransaction is called, Then false`() {
+        // Given
+        val failure = IllegalStateException("invalid_token")
+
+        // When
+        val isUnknown = failure.isUnknownDeferredTransaction()
+
+        // Then
+        assertFalse(isUnknown)
+    }
+
+    @Test
+    fun `Given another type, When isUnknownDeferredTransaction is called, Then false`() {
+        // Given
+        val failure = RuntimeException("invalid_transaction_id")
+
+        // When
+        val isUnknown = failure.isUnknownDeferredTransaction()
+
+        // Then
+        assertFalse(isUnknown)
+    }
+
+    @Test
+    fun `Given a wrapped invalid_transaction_id, When isUnknownDeferredTransaction is called, Then true`() {
+        // Given
+        val failure = RuntimeException(
+            "deferred request failed",
+            IllegalStateException("invalid_transaction_id"),
+        )
+
+        // When
+        val isUnknown = failure.isUnknownDeferredTransaction()
+
+        // Then
+        assertTrue(isUnknown)
+    }
+
     //region Mocked objects needed for tests.
 
     private val mockedIssuerNotTrustedException = IssuerNotTrustedException(
         message = "Issuer certificate chain is not trusted",
         cause = RuntimeException("untrusted chain"),
     )
+
+    private fun issuerRefusal(cause: Throwable) = IssuerNotTrustedException(
+        message = "Issuer certificate chain is not trusted",
+        cause = cause,
+    )
+
+    private fun pathValidationError(reason: CertPathValidatorException.BasicReason) =
+        CertPathValidatorException("path refused", null, null, -1, reason)
+
+    private fun wrapped(failure: Throwable) =
+        RuntimeException("outer", IllegalStateException("inner", failure))
 
     //endregion
 

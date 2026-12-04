@@ -13,6 +13,7 @@
 * [Pin Storage configuration](#pin-storage-configuration)
 * [PIN throttle configuration](#pin-throttle-configuration)
 * [Analytics configuration](#analytics-configuration)
+* [Deferred Issuance configuration](#deferred-issuance-configuration)
 
 ## General configuration
 
@@ -46,8 +47,16 @@ interface WalletCoreConfig {
     // 8. Registration-certificate checking, read once per process from the Settings switch.
     val isRegistrationCheckEnabled: Boolean
 
-    // 9. How long a factory reset waits for the background workers; default 30.seconds.
+    // 9. Reader authentication enforcement, passed to Wallet Core and used by the app's
+    //    pre-consent reader gate.
+    val readerAuthenticationEnforcement: ReaderAuthenticationEnforcement
+
+    // 10. How long a factory reset waits for background work and document operations;
+    //     default 30.seconds.
     val workerStopTimeout: Duration
+
+    // 11. Deferred Issuance polling and retry settings, shared by every deferred document.
+    val deferredIssuanceConfig: DeferredIssuanceConfig
 
 }
 ```
@@ -124,6 +133,9 @@ overridden by a flavor when needed.
    flavor in the corresponding `WalletCoreConfigImpl`. The `order` property controls how issuers are
    displayed in the add-document flow.
 
+   With the default ETSI proof profile, an issuer configuration that uses key attestation needs
+   a Nonce Endpoint that returns a `c_nonce`.
+
 2. Wallet Provider Host
 
    The Wallet Provider Host is configured via the `walletProviderHost` property:
@@ -198,9 +210,9 @@ overridden by a flavor when needed.
             }
         }
         configureReaderAuthentication {
-            // Admit readers that send no reader auth,
-            // but refuse a reader that presents an untrusted chain.
-            enforceIfPresent()
+            // Both flavors use ENFORCE_IF_PRESENT. If the reader authenticates, the app requires
+            // trust for the whole request before consent.
+            setEnforcement(readerAuthenticationEnforcement)
         }
         // the verifier half of the same switch
         configureWrpRegistrationPolicy(
@@ -258,7 +270,7 @@ overridden by a flavor when needed.
     _config = EudiWalletConfig {
         configureReaderAuthentication {
             trustedCertificates(context, R.raw.your_reader_ca)
-            enforceIfPresent()
+            setEnforcement(readerAuthenticationEnforcement)
         }
     }
     ```
@@ -276,6 +288,11 @@ overridden by a flavor when needed.
    `trustedCertificates(...)` when your deployment needs explicit reader trust anchors, which take
    precedence over the shared trusted-list configuration for reader authentication, and verify the
    selected trust source with your deployment's readers.
+
+   Both reference flavors show "Presentation blocked" for an mdoc request signed only with
+   an untrusted reader certificate. The wallet also shows this sheet if any reader signature
+   fails verification, under every reader authentication policy. This applies to proximity
+   and ISO mdoc over the Digital Credential API.
 
    Configure trust for registration certificates separately from reader authentication. Use the
    registration-certificate list in `configureEtsiTrust`, or supply explicit trust through
@@ -511,7 +528,7 @@ complete production process, see [GO_LIVE.md](GO_LIVE.md).
 | Wallet Provider host                       | `walletProviderHost` in `WalletCoreConfigImpl.kt`                                                                                         | HTTPS base URL for the production wallet provider/attestation service.                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | OpenID4VCI redirect URI                    | `BuildConfig.ISSUE_AUTHORIZATION_DEEPLINK` from build-logic placeholders                                                                  | A registered URI accepted by the issuer and handled only by the wallet app.                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | OpenID4VP schemes                          | `AndroidLibraryConventionPlugin.kt` and `EudiWalletConfig.configureOpenId4Vp`                                                             | Schemes and client ID schemes approved for the ecosystem. Keep the manifest, `BuildConfig`, and Wallet Core config aligned.                                                                                                                                                                                                                                                                                                                                                                                                          |
-| Reader/verifier trust anchors              | `configureReaderAuthentication { ... }` in `WalletCoreConfigImpl.kt`                                                                      | Use the central ETSI trust source or explicitly supply approved reader trust anchors. The reference flavors configure `enforceIfPresent()`, which admits readers that send no reader authentication once the user accepts the warning; `alwaysRequire()` refuses them. Choose the authentication policy for your deployment and verify missing, invalid and trusted reader-authentication cases; see [GO_LIVE.md](GO_LIVE.md#etsi-trusted-lists-lote). |
+| Reader/verifier trust anchors              | `configureReaderAuthentication { ... }` and `readerAuthenticationEnforcement` in `WalletCoreConfigImpl.kt`                                | Use the central ETSI trust source or supply approved reader trust anchors. With `ENFORCE_IF_PRESENT`, the app requires trust for the whole mdoc request when reader authentication is present. Requests without reader authentication can reach consent with a warning. `ALWAYS_REQUIRE` also blocks those requests. Verify missing, partial and untrusted reader authentication. See [GO_LIVE.md](GO_LIVE.md#etsi-trusted-lists-lote). |
 | ETSI trusted lists (LoTE)                  | `configureEtsiTrust { ... }` in `WalletCoreConfigImpl.kt`                                                                                 | Use production LoTE URLs, including the registration-certificate list (`wrprcProviders`). Remove `relaxCertificateProfiles()` and `pkixRevocationPolicy(PkixRevocationPolicy.Disabled)`; select an explicit production revocation policy, for example `PkixRevocationPolicy.CRLPriority` (CRL first, OCSP as fallback), so that a library default does not change it, and do not use `SoftFail`, which accepts a chain whose CRL cannot be fetched. Provide HTTPS revocation endpoints: every certificate below its list entry must give its CRL distribution points and OCSP address as `https://` URLs, since the wallet refuses cleartext and a certificate that gives only `http://` addresses always fails. Review credential classifications, issuer and status-list trust policies (the reference flavors use `INFORM` for status lists; use `ENFORCE` in production), the list signer (`loteSignerTrustAnchors`: your scheme operator's list-signing certificate, or a CA that issues only list-signing certificates) and cache settings. See [GO_LIVE.md](GO_LIVE.md#etsi-trusted-lists-lote). |
 | Registration-certificate checking          | The *Check Registration Certificates* setting, feeding `configureIssuerRegistrationPolicy(...)` and `configureWrpRegistrationPolicy(...)` | **Ships off; turn it on for production.** One setting drives both policies. On, a verified in-scope registration certificate becomes a precondition for storing any document, and verifiers' registrations are shown and warned about — so confirm every production issuer and verifier is on the `wrprcProviders` list before release. Decide too whether the switch should remain user-visible in a production build.                                                                                                              |
 | Document key settings                      | `configureDocumentKeyCreation(...)`                                                                                                       | For LoA High PID and other high-assurance EAA/QEAA credentials, require strong user authentication and hardware-backed key protection unless an approved remote high-assurance key protection design replaces local key use. Use `0.seconds` only when one prompt per key use is acceptable; for batch issuing, a short approved window such as `10.seconds` may be needed.                                                                                                                                                          |
@@ -522,7 +539,8 @@ complete production process, see [GO_LIVE.md](GO_LIVE.md).
 | DCAPI                                      | `configureDCAPI { withEnabled(...); withSupportedProtocols(...) }` and the *Allow document requests from apps and websites (DC API)* setting (`DCAPISettingProvider`) | Enable only if the production wallet supports Digital Credential API flows and has tested them. List only approved protocols; at least one is required. The user setting is on by default, is shown only when the build enables the API, and should be kept (see [GO_LIVE.md](GO_LIVE.md#digital-credential-api)).                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | Document issuance rules                    | `documentIssuanceConfig`                                                                                                                  | Credential rotation, one-time-use, quantity, and re-issuance intervals agreed with issuer capacity and privacy policy.                                                                                                                                                                                                                                                                                                                                                                                                               |
 | Revocation interval                        | `revocationInterval`                                                                                                                      | A value that balances user experience, battery/network use, and relying-party risk.                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
-| Worker stop timeout                        | `workerStopTimeout`                                                                                                                       | How long a factory reset waits for running revocation and re-issuance work to finish after cancellation. The default is 30 seconds. The app blocks new checks and waits for active operations to complete. A timeout fails the reset before data deletion. See [GO_LIVE.md](GO_LIVE.md#data-deletion-and-factory-reset). |
+| Deferred Issuance                          | `deferredIssuanceConfig`                                                                                                                  | Delays agreed with the issuers' capacity. `initialPollingDelay` (5 seconds by default) is the wait while the issuer has sent no interval yet; `failureRetryDelay` (30 seconds) is the shortest wait after a failed request, and the wallet waits for the issuer's last interval when it is longer; `maxConcurrentDeferredRequests` (`null`, no global limit) caps the requests sent at once across documents. See [GO_LIVE.md](GO_LIVE.md#deferred-issuance). |
+| Worker stop timeout                        | `workerStopTimeout`                                                                                                                       | One total budget for stopping revocation, Reissuance and Deferred Issuance, including Core callbacks and persistence. The default is 30 seconds. The app blocks new checks and waits for active operations to complete. A timeout fails the reset before data deletion. Set it above the network request timeout (`NetworkConfig.requestTimeout`), so that a slow deferred request does not fail a reset. See [GO_LIVE.md](GO_LIVE.md#data-deletion-and-factory-reset). |
 | RQES QTSP endpoint                         | `business-logic/src/<flavor>/java/.../RQESConfigImpl.kt`                                                                                  | Production CSC/QTSP endpoint provided by the selected qualified trust service provider.                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | RQES TSA URL                               | `RQESConfigImpl.kt`                                                                                                                       | Production timestamp authority URL required by the QTSP/signature profile.                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | RQES client ID/secret                      | `RQESConfigImpl.kt`                                                                                                                       | Do not hardcode confidential secrets in the app. Use an approved public-client or backend-mediated design.                                                                                                                                                                                                                                                                                                                                                                                                                           |
@@ -1058,10 +1076,12 @@ and the change-PIN validation step (`PinViewModel`, via `QuickPinInteractor`).
 The PIN input is disabled while
 locked, and the existing inline error slot of the PIN composable
 displays a countdown message formatted from the
-`quick_pin_locked_out` string resource. The message takes two format
-arguments — the configured `maxFailedPinAttempts` and the remaining
-time as `mm:ss` — so changing the config values updates the
-user-facing message automatically.
+`quick_pin_locked_out` plurals resource. The configured
+`maxFailedPinAttempts` selects the plural form and is also the first
+format argument; the second is the remaining time as `mm:ss`. Changing
+the config values updates the user-facing message automatically. An
+override or translation must be a `<plurals>` resource too: a
+`<string>` with that name is not read.
 
 ## Analytics configuration
 
@@ -1128,3 +1148,36 @@ fun provideAnalyticsConfig(): AnalyticsConfig {
     }
 }
 ```
+
+## Deferred Issuance configuration
+
+Override `deferredIssuanceConfig` in a flavor's `WalletCoreConfigImpl` when needed:
+
+```kotlin
+override val deferredIssuanceConfig = DeferredIssuanceConfig(
+    initialPollingDelay = 5.seconds,
+    failureRetryDelay = 30.seconds,
+    maxConcurrentDeferredRequests = null,
+)
+```
+
+These are the shared defaults. A positive `maxConcurrentDeferredRequests` caps the requests sent
+at once across documents; with `null`, every document that is due may be asked at the same time.
+Each document has at most one request in flight.
+
+* The first request waits `initialPollingDelay`, because Wallet Core does not yet expose the
+  issuer's first interval.
+* After a `DocumentNotReady` answer with a valid interval, the wallet stores it and waits for it
+  plus one second, which allows for rounding to whole seconds. Without a valid interval it waits for
+  the last valid one, or `initialPollingDelay`.
+* After a `DocumentFailed` answer it waits `failureRetryDelay` or the issuer's last interval,
+  whichever is longer, and keeps asking.
+* `DocumentExpired`, an issuer answer `invalid_transaction_id`, a registration the issuance policy
+  refuses and an issuer chain found untrusted for a reason other than its validity period stop the
+  requests for that document, also after a restart. The document stays as **Failed** until the user
+  removes it.
+
+Requests start after the first unlocked Dashboard and are sent only while the app is in front and
+unlocked, also while the Filters are open. A factory reset stops new requests and waits for those
+in flight within the shared `workerStopTimeout`. The production decisions are in
+[GO_LIVE.md](GO_LIVE.md#deferred-issuance).

@@ -450,7 +450,9 @@ interface WalletCoreConfig {
     val walletProviderHost: String
     val trustMarkSource: TrustMarkSource
     val isRegistrationCheckEnabled: Boolean
+    val readerAuthenticationEnforcement: ReaderAuthenticationEnforcement
     val workerStopTimeout: Duration
+    val deferredIssuanceConfig: DeferredIssuanceConfig
 }
 ```
 
@@ -604,8 +606,16 @@ Production implementation rules:
   selected presentation integration and retain the results in the release evidence.
 * Test custom storage with device lock changes, biometric enrollment changes, app upgrade, app
   reinstall, backup/restore attempts, low-storage conditions, and issuer reissuance.
+* Wallet Core encrypts retained re-issuance and deferred issuance tokens using an app key in Android
+  Keystore. Verify that pending and renewable documents continue to work after an in-place update.
+  A downgrade to a build that expects plaintext records cannot read encrypted records.
 
 ### OpenID4VP Configuration
+
+The default response encryption uses ECDH-ES and prefers A256GCM over A128GCM. Verify that relying
+parties support these defaults for remote presentation and the Digital Credential API. Deployments
+with different agreed algorithms can set `withEncryptionAlgorithms(...)` and
+`withEncryptionMethods(...)` inside `configureOpenId4Vp`.
 
 Current code:
 
@@ -691,8 +701,10 @@ that the issuer, relying party, document or signature has been verified.
 The wallet declines a request whose transaction data it cannot show in full
 (`PresentationRequestInteractorImpl.canShowTransactionData`). That covers transaction data the app
 cannot interpret and an entry bound to a match the consent screen does not show, such as one for a
-revoked document. Each offered option is checked against its own transaction data; an option with
-no document that can be shown is not offered and not checked. The request screen then shows "This
+revoked document. Each option with a document that can be shown is checked against its own
+transaction data, even one that is then not offered because one of its queries has no document left
+(see [Revocation And Status Checking](#revocation-and-status-checking)); an option with no document
+that can be shown is not offered and not checked. The request screen then shows "This
 request asks you to sign data that the wallet cannot show in full, so it was declined." in place
 of the documents, with Share disabled and no Retry (`RequestDataUi.Declined`). The verifier receives
 no error response.
@@ -813,8 +825,9 @@ configureDCAPI {
 Production guidance:
 
 * Keep enabled only if your product supports Android Digital Credential API flows.
-* When enabled, at least one supported protocol is mandatory — otherwise `DCAPIConfig` throws
-  `IllegalArgumentException` when the configuration is built, at app start. A request for any protocol not listed is rejected.
+* When enabled, at least one supported protocol is mandatory. Otherwise `DCAPIConfig` throws
+  `IllegalArgumentException` at app start. The wallet processes only the request entry selected
+  by the system picker and rejects the request if that entry is missing or unsupported.
 * Enable only the protocols approved by your ecosystem profile. Do not enable
   `OPENID4VP_V1_UNSIGNED` unless unsigned (unauthenticated) OpenID4VP requests over the DC API are
   explicitly acceptable.
@@ -876,7 +889,7 @@ configureReaderAuthentication {
         R.raw.ms_iaca_2026,
         R.raw.ms_reader_root_2026
     )
-    enforceIfPresent()
+    setEnforcement(readerAuthenticationEnforcement)
 }
 ```
 
@@ -929,7 +942,9 @@ configureDocumentStatusResolver {
   }
 }
 configureReaderAuthentication {
-  enforceIfPresent()
+  // readerAuthenticationEnforcement: ENFORCE_IF_PRESENT, or ALWAYS_REQUIRE where reader
+  // authentication must be mandatory
+  setEnforcement(readerAuthenticationEnforcement)
 }
 configureWrpRegistrationPolicy(WrpRegistrationPolicy.Enabled)
 ```
@@ -960,7 +975,9 @@ Production requirements for a trusted-list deployment:
   the second turns off CRL and OCSP checking during chain validation. A certificate a list names
   directly is not checked for revocation in either case. `PkixRevocationPolicy.CRLPriority` checks
   the CRL first, OCSP only when the CRL cannot be fetched, and fails the chain when neither answers;
-  `SoftFail` checks the CRL only and accepts a chain whose CRL cannot be fetched.
+  `SoftFail` checks the CRL only and accepts a chain whose CRL cannot be fetched. With certificate
+  profiles enabled, a legal-person PID Provider or access certificate needs an
+  `organizationIdentifier` in its subject.
 * Provide HTTPS endpoints for the revocation information required by your certificates, in line
   with the app's network-security policy. CRL and OCSP downloads over `http://` are refused like any
   other cleartext request, so every certificate below a list entry, in every chain the wallet
@@ -979,7 +996,7 @@ Production requirements for a trusted-list deployment:
   reports the verdict with it (`issuerTrustResult`). Under both, Wallet Core refuses a credential
   whose issuer signature does not verify with the first certificate of its own `x5c` (SD-JWT VC) or
   x5chain (mdoc), that is not bound to the wallet's key, or, for an mdoc, whose digests or `docType`
-  do not match; an SD-JWT VC without `x5c` is refused.
+  do not match. An SD-JWT VC must carry `x5c` and a string `vct` matching the requested type.
 * Configure the registration-certificate list (`wrprcProviders`) and enable registration checking
   as described in the next section.
 * Status-list trust: Wallet Core checks a status list's signature against the certificate in the
@@ -992,16 +1009,29 @@ Production requirements for a trusted-list deployment:
   decides whether revocation information is authenticated. A failed
   status refresh leaves the document's last known state in place and is shown in document details.
   Verify trusted, untrusted and unavailable status-list cases.
-* Reader authentication: choose the policy explicitly. The reference flavors use
-  `enforceIfPresent()`; use `alwaysRequire()` when reader authentication must be mandatory for mdoc
-  presentation. Verify missing and failed authentication for proximity, Digital Credential API and
-  remote OpenID4VP flows. A consent warning is not an authentication result. With
-  `enforceIfPresent()`, a proximity or Digital Credential API mdoc reader that sends no reader
-  authentication receives the data once the user accepts the warning on the consent screen; a
-  reader whose authentication fails verification receives an empty response with status 10, even if
-  the user shares. `alwaysRequire()` gives that empty response to both. Remote OpenID4VP behaves
-  the same under either setting: with the `X509SanDns` and `X509Hash` client-ID schemes a request
-  must be signed, and an untrusted one is rejected when it is resolved. This choice decides whether
+* Reader authentication: choose the policy explicitly with
+  `WalletCoreConfigImpl.readerAuthenticationEnforcement`, and change it only there: the wallet's
+  `setEnforcement(...)` extension in `configureReaderAuthentication` maps it to Wallet Core's
+  `doNotEnforce()`, `enforceIfPresent()` or `alwaysRequire()`, and the presentation flow reads the
+  same setting. The reference flavors use `ENFORCE_IF_PRESENT`. Use `ALWAYS_REQUIRE` when reader
+  authentication must be mandatory for mdoc presentation. `DO_NOT_ENFORCE` is a development
+  option that skips the reader trust gate at consent. Wallet Core still checks signatures and
+  evaluates configured trust material. A signed OpenID4VP request using an X.509 client ID still
+  needs a trusted chain.
+  Verify missing and failed authentication for proximity, Digital Credential API and remote
+  OpenID4VP flows. With `ENFORCE_IF_PRESENT`, a proximity or Digital Credential API mdoc reader
+  that sends no reader authentication can receive data after the user accepts the warning. When
+  authentication is present, the app blocks before consent unless the whole request is trusted.
+  Without a trusted `readerAuthAll` signature, signing only some document requests is insufficient.
+  Under `ENFORCE_IF_PRESENT` or `ALWAYS_REQUIRE`, the wallet shows "Presentation blocked" for an
+  mdoc request signed only with an untrusted reader certificate. If any reader signature fails
+  verification, the wallet shows this sheet under every policy. `ALWAYS_REQUIRE` also blocks
+  requests without reader authentication.
+  Remote OpenID4VP behaves the same under `ENFORCE_IF_PRESENT` and `ALWAYS_REQUIRE`:
+  with the `X509SanDns` and `X509Hash` client-ID schemes a request must be signed, and an untrusted
+  one is rejected when it is resolved. A `Preregistered` verifier, if you add that scheme, carries
+  no reader authentication: under `ENFORCE_IF_PRESENT` it reaches the consent screen behind the
+  warning, and under `ALWAYS_REQUIRE` it gets "Presentation blocked". This choice decides whether
   the relying party must be authenticated before attributes are released; record the decision if
   unauthenticated readers are accepted.
 * Trusted-list signatures: the default verifier accepts a list only when the first certificate of
@@ -1068,14 +1098,16 @@ two directions differently, and the asymmetry is intentional:
 * **Presentation warns rather than blocks.** A request with a failed registration evaluation still
   reaches the consent screen, shown without the verified indicator and behind a warning the user
   must acknowledge before sharing. A request whose registration *is* verified but that reaches
-  beyond the registered scope keeps the indicator, marks each requested item outside that scope,
-  and gates sharing behind the same acknowledgement. Access-certificate failures continue to block
-  outright where the protocol allows it. Where they do not (an mdoc reader, in proximity or over the
-  DC-API, that sends no reader authentication or one that does not verify), the request reaches the
-  consent screen behind its own warning that the requester's identity could not be verified, with
-  the same acknowledgement before sharing. This warning does not depend on the registration
-  setting. A reader whose authentication fails verification still receives an empty response
-  (status 10) after the user shares; see Reader authentication under
+  beyond the registered scope keeps the indicator, marks each requested item outside that scope, and
+  gates sharing behind the same acknowledgement. Access-certificate failures continue to block
+  outright where the protocol and the reader-authentication policy allow it (under
+  `ENFORCE_IF_PRESENT` or `ALWAYS_REQUIRE`): an untrusted OpenID4VP request is rejected when it is
+  resolved. An mdoc request that fails the reader trust gate shows "Presentation blocked" before
+  consent. A reader signature that fails verification also shows this sheet under every policy.
+  With `ENFORCE_IF_PRESENT`, an mdoc reader, in proximity or over the DC API, that sends no reader
+  authentication reaches the consent screen behind a warning that the requester's identity
+  could not be verified. The user must acknowledge it before sharing. This warning does not depend
+  on the registration setting. See Reader authentication under
   [ETSI Trusted Lists (LoTE)](#etsi-trusted-lists-lote).
 
 The verified indicator requires a trusted access certificate and no failed registration result.
@@ -1189,11 +1221,13 @@ Issuer readiness checklist:
 
 * Issuer uses production TLS certificates.
 * Issuer metadata is valid and cache behavior is defined.
-* Credential configuration IDs are stable.
+* Credential configuration IDs are stable. Keep the format and the `docType` or `vct` stable
+  for re-issuance. Wallet Core refuses a mismatch and keeps the existing document.
 * Credential display metadata is localized.
 * Authorization server redirect URI allowlist includes the production app redirect.
 * Issuer supports expected credential formats, for example MSO mdoc and SD-JWT VC.
-* Issuer supports the expected proof type and key attestation requirements.
+* Issuer supports the expected proof type. For proofs that use key attestation with the default
+  ETSI profile, the issuer serves a Nonce Endpoint and returns a `c_nonce`.
 * Issuer revocation/status metadata is available and tested.
 * Issuer rate limits and abuse controls account for background reissuance.
 
@@ -1399,6 +1433,66 @@ What the user sees:
   the app requests another revocation check to read the new copy's own status without waiting for
   the periodic interval.
 
+## Deferred Issuance
+
+An issuer can accept a request and issue the credential later. Wallet Core then stores a deferred
+document, and the app keeps a schedule for it in the Room table `deferredDocumentSchedules`
+(`DeferredDocumentSchedule`): when to ask next, the issuer's last interval, the document it
+replaces, and whether its requests have stopped. `DeferredIssuanceScheduler` asks the issuer again
+when a schedule falls due. It starts from the Dashboard, so nothing is asked before the first
+unlocked Dashboard in the process, or after a factory reset before the Dashboard opens again. Requests
+are sent only while the wallet is unlocked and in front; a deadline that passed in the background
+leads to one request on return, not one per missed interval.
+
+The wait before the next request depends on the last answer:
+
+* after a "not ready" answer with a valid `interval`, the issuer's interval plus one second, which
+  allows for rounding to whole seconds;
+* after a "not ready" answer without one, the issuer's last interval, or `initialPollingDelay` when
+  the issuer has sent none. Wallet Core does not yet expose the interval of the first deferral, so
+  the first request always waits `initialPollingDelay`;
+* after a failed request, `failureRetryDelay` or the issuer's last interval, whichever is longer.
+  The document shows as Failed until a later answer clears it. The app keeps this indication in
+  memory only, so after a restart the document shows as Pending until a request fails again.
+
+The wallet never deletes a deferred document itself. In the following cases the requests stop and
+the document stays Failed, across restarts, until the user removes it:
+
+* Wallet Core reports `DocumentExpired`;
+* the issuer answers `invalid_transaction_id`: the transaction is unknown to it or already used;
+* the issuance policy refuses the issuer's registration;
+* the issuer's certificate chain was evaluated and found untrusted for a reason other than its
+  validity period.
+
+A trust check that could not run, for example because the trust list was unreachable, a chain
+refused for its validity period, which a wrong device clock can cause, and signed metadata that
+cannot be verified count as ordinary failures and are asked again.
+
+Each document has at most one request in flight, and `maxConcurrentDeferredRequests` can limit the
+requests across documents (see
+[CONFIGURATION.md](CONFIGURATION.md#deferred-issuance-configuration)). Deferred requests are not
+held while another issuance runs, because Wallet Core keeps no shared state between issuance calls.
+Automatic re-issuance skips an original while its deferred replacement is still pending. Removing a
+deferred document waits for a request in flight and its writes, and removes the document even if
+that request issued it. When a deferred document is issued, the Documents list highlights its row
+once, when the row is visible, and announces it to accessibility services.
+
+A factory reset stops new requests and waits for the document operations in progress, deferred
+requests included, for at most `workerStopTimeout`. If they have not finished by then, the reset
+fails before it deletes anything, and the user can try again. An issuance whose screen closes
+before Wallet Core reports that it has started, for example after an abandoned browser sign-in, is
+no longer waited for. It keeps running, and what Wallet Core reports later is still recorded.
+
+Production decisions:
+
+* Agree `initialPollingDelay`, `failureRetryDelay` and `maxConcurrentDeferredRequests` with the
+  capacity of each issuer that defers issuance.
+* Set `workerStopTimeout` above the network request timeout (`NetworkConfig.requestTimeout`), so
+  that a slow deferred request does not fail a reset. In the reference configuration the reset waits
+  30 seconds and a request may take 60.
+* Decide how users are told about a deferred document that can no longer be issued. The reference
+  app shows it as Failed and leaves its removal to the user.
+
 ## Document Categories
 
 `WalletCoreConfig.documentCategories` maps credential format identifiers into UI categories.
@@ -1433,7 +1527,10 @@ The app enqueues `RevocationWorkManager`, which:
 * Resolves document status through Wallet Core.
 * Records a blocked document with the reason: `INVALID`, `SUSPENDED`, or `UNRECOGNISED` for an
   application-specific or reserved status value the wallet cannot interpret. Every record blocks
-  presentation.
+  presentation. A request option in which one of the request's DCQL queries is left with no
+  document to share, because its documents are blocked or cannot be shown, is not offered, since
+  its response would leave that query out (`PresentationRequestInteractorImpl.showsEveryQuery`). A
+  `multiple: true` query that keeps another document keeps the option, without the blocked one.
 * Treats `INVALID` as permanent: a later Valid does not clear it, and a later Suspended does not
   downgrade it. A later Valid clears `SUSPENDED` and `UNRECOGNISED`. The document list and the
   document's details show a `SUSPENDED` document as suspended and the others as revoked; all three
@@ -1959,6 +2056,7 @@ The database stores:
 * Failed reissuance document IDs.
 * The issuer-trust verdict for each document.
 * The last failed status refresh for each document.
+* The Deferred Issuance schedule of each deferred document (see [Deferred Issuance](#deferred-issuance)).
 
 **Transaction log contents.** Each history entry uses Wallet Core's TS10 model (`TransactionEntry`).
 Wallet Core writes presentation, issuance and deletion entries, and the app writes signing entries
@@ -1994,9 +2092,11 @@ decoded, for example after a Wallet Core update changed its format, when the dat
 missing at start-up and the database file is deleted, and when an app update raises the database
 version. In the last case the destructive fallback below recreates every table, so the transaction
 history, bookmarks, data-deletion and DPA-report attempts, failed re-issuance records, issuer-trust
-records, revocation records and failed status refreshes are lost. Documents then show "Issuer
-verification unavailable" until issued again, and the next status check rebuilds the revocation
-records. State this in the release notes of an update that
+records, revocation records, failed status refreshes and Deferred Issuance schedules are lost.
+Documents then show "Issuer verification unavailable" until issued again, and the next status check
+rebuilds the revocation records. The next unlocked Dashboard rebuilds a schedule for each document
+still deferred, whose requests start again after `initialPollingDelay`, so a deferred document that
+had stopped as Failed is asked again. State this in the release notes of an update that
 changes the schema.
 
 Current risk:
@@ -2041,11 +2141,14 @@ Room.databaseBuilder(
 
 Removing a document also deletes these app records:
 
+* its Deferred Issuance schedule, in the `deferredDocumentSchedules` table;
 * its revocation record, issuer-trust verdict and last failed status refresh;
 * its bookmark and its failed re-issuance record.
 
-These deletions are best effort: a storage error leaves records behind rather than reporting a
-completed removal as failed, and the factory reset removes what is left.
+The schedule is deleted first. If that fails, the removal is reported as failed and the other
+records stay, although Wallet Core has already deleted the document. The other deletions are best
+effort: a storage error leaves records behind rather than reporting a completed removal as failed,
+and the factory reset removes what is left.
 
 The transaction history stays, and Wallet Core adds its own record of the deletion. The user can
 delete single entries, and **Reset wallet** deletes them all.
@@ -2060,11 +2163,11 @@ records of every document Wallet Core no longer holds.
 deleted, and requires the PIN or a biometric. `WalletCoreResetController` then, while the app keeps
 running:
 
-1. blocks new checks before cancelling the scheduled revocation and re-issuance work
-   (`WalletWorkScheduler.stop`), then waits up to `WalletCoreConfig.workerStopTimeout` (30 seconds
-   by default) for running work to finish. Wallet Core finishes a re-issuance it has started even
-   when its worker is cancelled, so the worker follows it to its outcome first. If a worker is still
-   working when the wait ends, the reset fails before anything is deleted;
+1. blocks new checks before cancelling scheduled revocation and re-issuance work and pausing
+   Deferred Issuance (`WalletWorkScheduler.stop`). It uses one total
+   `WalletCoreConfig.workerStopTimeout` (30 seconds by default) for cancellation, running workers
+   and tracked document operations, including callback persistence. Core calls already started finish
+   even if a screen leaves. If work remains at the deadline, reset fails before any reset deletion;
 2. deletes every document Wallet Core stores, the main PID last, so that their keys are removed as
    Wallet Core intends. Meanwhile it holds the Digital Credential API registration, and then clears
    the registry, which the system keeps outside the app's data
@@ -2115,7 +2218,7 @@ Clearing the app's data from the system settings, or reinstalling, removes these
 Production rules:
 
 * Any local store you add must be covered by both paths. Records scoped to a document must be
-  deleted in `deleteDocumentRecords` in `WalletCoreDocumentsControllerImpl`.
+  deleted in `deleteLocalDocumentMetadata` in `WalletCoreDocumentsControllerImpl`.
 * Data kept outside the app's data directory, for example in shared storage or another app, is not
   cleared by the reset and must be given its own deletion step, as the Digital Credential API
   registry is.
@@ -2989,6 +3092,8 @@ Before release candidate approval, test:
 * Relayed OpenID4VP request and response handling.
 * Proximity QR/BLE, including leaving the app and turning the screen off on the QR screen: the
   session stops and the screen closes.
+* Proximity: if the wallet reports a Bluetooth send failure, the error offers only Close. Close ends
+  the session and returns to the screen where proximity started. The user can then start a new presentation.
 * NFC engagement, if supported.
 * Relayed proximity engagement where feasible.
 * RQES signing.

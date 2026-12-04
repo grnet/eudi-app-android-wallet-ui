@@ -2,7 +2,7 @@
 
 [![License: EUPL 1.2](https://img.shields.io/badge/License-EUPL%201.2-blue.svg)](https://joinup.ec.europa.eu/software/page/eupl)
 [![Kotlin](https://img.shields.io/badge/Kotlin-2.4.21-7F52FF.svg?logo=kotlin)](https://kotlinlang.org)
-[![Jetpack Compose](https://img.shields.io/badge/Jetpack%20Compose-2026.09.00-4285F4.svg?logo=jetpackcompose)](https://developer.android.com/jetpack/compose)
+[![Jetpack Compose](https://img.shields.io/badge/Jetpack%20Compose-2026.11.01-4285F4.svg?logo=jetpackcompose)](https://developer.android.com/jetpack/compose)
 [![Android API](https://img.shields.io/badge/Android%20API-29%2B-3DDC84.svg?logo=android)](https://developer.android.com/about/versions/10)
 [![SonarCloud](https://img.shields.io/badge/SonarCloud-enabled-F3702A.svg?logo=sonarcloud)](https://sonarcloud.io)
 
@@ -78,10 +78,11 @@ To support development and testing, one can access a test/demo service for remot
 
   - [Verifier restful backend service source](https://github.com/eu-digital-identity-wallet/eudi-srv-web-verifier-endpoint-23220-4-kt)
 
-To support proximity, the EUDI Verifier App is available [here](https://github.com/eu-digital-identity-wallet/eudi-app-multiplatform-verifier-ui) and can request PID and mDL, with reader authentication enabled.
+To support proximity, the EUDI Verifier App is available [here](https://github.com/eu-digital-identity-wallet/eudi-app-multiplatform-verifier-ui) and can request PID and mDL. It sends no reader authentication, so the wallet shows the warning that the requester's identity could not be verified.
 
-The issuer, verifier service, and verifier app authentication are validated against the EUDIW
-development trusted lists (LoTE) in both flavors — see [wiki/CONFIGURATION.md](wiki/CONFIGURATION.md). 
+The issuer and verifier service authentication are validated against the EUDIW development trusted
+lists (LoTE) in both flavors, as is a proximity reader's reader authentication when it sends one —
+see [wiki/CONFIGURATION.md](wiki/CONFIGURATION.md). 
 The `pidissuerca02_*` certificates under [`resources-logic/src/main/res/raw`](https://github.com/eu-digital-identity-wallet/eudi-app-android-wallet-ui/tree/main/resources-logic/src/main/res/raw)
 remain as the RQES document-retrieval trust anchors, not reader/verifier trust anchors; `pidissuerca02_eu` also
 anchors the signer of the development trusted lists (`loteSignerTrustAnchors`).
@@ -273,15 +274,20 @@ Wallet removes its documents from the picker and declines such requests.
    with the Verifier. You must select at least one attribute to proceed. As in the remote flow, and
    only while registration-certificate checking is enabled, a reader whose registration certificate
    is missing or cannot be validated raises a warning that keeps "Share" disabled until you
-   acknowledge it. A reader that sends no reader authentication, or one whose authentication cannot be
-   verified, raises a warning in every configuration, and "Share" stays disabled until you acknowledge
-   it. A reader that sent reader authentication that is not trusted (an invalid signature or an
-   untrusted certificate) receives no data even if you share.
+   acknowledge it. A reader that sends no reader authentication raises a warning whether or not
+   registration-certificate checking is enabled, and "Share" stays disabled until you acknowledge
+   it. When a request carries reader authentication, the wallet requires trust for the whole
+   request before showing consent. Without a trusted signature covering the whole request,
+   individual signatures on only some document requests are insufficient. The wallet shows
+   "Presentation blocked" for a request signed only with an untrusted reader certificate.
+   It also shows this sheet if any reader signature fails verification.
    If the request includes your portrait, a notice says that it can be used as biometric data. The
    portrait is selected like the other attributes; while it stays selected, "Share" first asks you
    to confirm on a "Share your portrait?" sheet.
 8. Tap "Share".
 9. Enter the PIN you set up during the initial steps.
+   If the wallet reports a Bluetooth send failure, close the error to end the session and
+   return to the screen you started from. Start a new presentation to share again.
 10. Upon successful authentication, tap "Close".
 11. The Verifier will receive the data you chose to share.
 12. You will return to the "Home" tab of the "Dashboard" screen. The flow is now complete.
@@ -371,7 +377,6 @@ graph TD;
   resources-logic --> ui-logic
   analytics-logic --> ui-logic
   core-logic --> ui-logic
-  storage-logic --> ui-logic
   authentication-logic --> ui-logic
 
   business-logic --> network-logic

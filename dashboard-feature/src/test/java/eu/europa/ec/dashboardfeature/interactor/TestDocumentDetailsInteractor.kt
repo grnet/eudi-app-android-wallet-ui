@@ -51,6 +51,7 @@ import eu.europa.ec.testfeature.util.createMockedNamespaceData
 import eu.europa.ec.testfeature.util.getMockedMdlWithBasicFields
 import eu.europa.ec.testfeature.util.getMockedOldestPidWithBasicFields
 import eu.europa.ec.testfeature.util.getMockedPidWithBasicFields
+import eu.europa.ec.testfeature.util.getMockedSdJwtPidWithBasicFields
 import eu.europa.ec.testfeature.util.mockedDefaultLocale
 import eu.europa.ec.testfeature.util.mockedDocumentAvailableCredentials
 import eu.europa.ec.testfeature.util.mockedDocumentTotalCredentials
@@ -62,7 +63,6 @@ import eu.europa.ec.testfeature.util.mockedGenericErrorMessage
 import eu.europa.ec.testfeature.util.mockedMdlId
 import eu.europa.ec.testfeature.util.mockedMdocPidNameSpace
 import eu.europa.ec.testfeature.util.mockedNotifyOnAuthenticationFailure
-import eu.europa.ec.testfeature.util.mockedOldestPidId
 import eu.europa.ec.testfeature.util.mockedPidDocName
 import eu.europa.ec.testfeature.util.mockedPidId
 import eu.europa.ec.testfeature.util.mockedPlainFailureMessage
@@ -71,10 +71,10 @@ import eu.europa.ec.testlogic.extension.runTest
 import eu.europa.ec.testlogic.extension.toFlow
 import eu.europa.ec.testlogic.rule.CoroutineTestRule
 import eu.europa.ec.uilogic.component.IssuerDetailsCardDataUi
-import junit.framework.TestCase.assertEquals
-import junit.framework.TestCase.assertTrue
 import kotlinx.coroutines.runBlocking
 import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -172,6 +172,7 @@ class TestDocumentDetailsInteractor {
     @Test
     fun `Given Case 1, When getDocumentDetails is called, Then Case 1 Expected Result is returned`() {
         coroutineRule.runTest {
+            // Given
             val mockedDocIsLowOnCredentials = false
             mockShowBatchIssuanceCounterPreference(response = true)
             mockGetDocumentDetailsStrings(
@@ -193,10 +194,12 @@ class TestDocumentDetailsInteractor {
             mockRetrieveBookmarkCall(response = false)
             mockIsDocumentRevoked(isRevoked = false)
 
+            // When
             interactor.getDocumentDetails(
                 documentId = mockedPidId,
                 wasIssuerDetailsExpanded = null,
             ).runFlowTest {
+                // Then
                 assertEquals(
                     DocumentDetailsInteractorPartialState.Success(
                         issuerDetails = issuerDetails,
@@ -213,6 +216,7 @@ class TestDocumentDetailsInteractor {
     @Test
     fun `Given the last status refresh failed, When getDocumentDetails is called, Then the issuer card opens and says so`() {
         coroutineRule.runTest {
+            // Given
             mockShowBatchIssuanceCounterPreference(response = true)
             mockGetDocumentDetailsStrings(
                 resourceProvider = resourceProvider,
@@ -225,10 +229,12 @@ class TestDocumentDetailsInteractor {
             mockIsDocumentRevoked(isRevoked = false)
             mockHasStatusRefreshFailed(hasFailed = true)
 
+            // When
             interactor.getDocumentDetails(
                 documentId = mockedPidId,
                 wasIssuerDetailsExpanded = null,
             ).runFlowTest {
+                // Then
                 val success = awaitItem() as DocumentDetailsInteractorPartialState.Success
 
                 assertEquals(
@@ -246,6 +252,7 @@ class TestDocumentDetailsInteractor {
     @Test
     fun `Given the last automatic re-issuance failed, When getDocumentDetails is called, Then the issuer card opens and says so`() {
         coroutineRule.runTest {
+            // Given
             mockShowBatchIssuanceCounterPreference(response = true)
             mockGetDocumentDetailsStrings(
                 resourceProvider = resourceProvider,
@@ -259,10 +266,12 @@ class TestDocumentDetailsInteractor {
             mockHasStatusRefreshFailed(hasFailed = false)
             mockHasReIssuanceFailed(hasFailed = true)
 
+            // When
             interactor.getDocumentDetails(
                 documentId = mockedPidId,
                 wasIssuerDetailsExpanded = false,
             ).runFlowTest {
+                // Then
                 val success = awaitItem() as DocumentDetailsInteractorPartialState.Success
 
                 assertEquals(
@@ -280,6 +289,7 @@ class TestDocumentDetailsInteractor {
     @Test
     fun `Given a collapsed card and a failed status refresh, When getDocumentDetails is called again, Then the card opens`() {
         coroutineRule.runTest {
+            // Given
             mockShowBatchIssuanceCounterPreference(response = true)
             mockGetDocumentDetailsStrings(
                 resourceProvider = resourceProvider,
@@ -292,10 +302,12 @@ class TestDocumentDetailsInteractor {
             mockIsDocumentRevoked(isRevoked = false)
             mockHasStatusRefreshFailed(hasFailed = true)
 
+            // When
             interactor.getDocumentDetails(
                 documentId = mockedPidId,
                 wasIssuerDetailsExpanded = false,
             ).runFlowTest {
+                // Then
                 val success = awaitItem() as DocumentDetailsInteractorPartialState.Success
 
                 assertEquals(true, success.issuerDetails.isExpanded)
@@ -306,6 +318,7 @@ class TestDocumentDetailsInteractor {
     @Test
     fun `Given the issuer was trusted at issuance, When getDocumentDetails is called, Then the issuer is shown as verified`() {
         coroutineRule.runTest {
+            // Given
             mockShowBatchIssuanceCounterPreference(response = true)
             mockGetDocumentDetailsStrings(
                 resourceProvider = resourceProvider,
@@ -318,10 +331,12 @@ class TestDocumentDetailsInteractor {
             mockIsDocumentRevoked(isRevoked = false)
             mockGetIssuerTrustVerdictCall(response = IssuerTrustVerdictDomain.TRUSTED)
 
+            // When
             interactor.getDocumentDetails(
                 documentId = mockedPidId,
                 wasIssuerDetailsExpanded = null,
             ).runFlowTest {
+                // Then
                 assertEquals(
                     DocumentDetailsInteractorPartialState.Success(
                         issuerDetails = getMockedIssuerDetailsCardDataUi(
@@ -353,6 +368,7 @@ class TestDocumentDetailsInteractor {
     @Test
     fun `Given Case 2, When getDocumentDetails is called, Then Case 2 Expected Result is returned`() {
         coroutineRule.runTest {
+            // Given
             val mockedDocIsLowOnCredentials = true
             mockShowBatchIssuanceCounterPreference(response = true)
             mockGetDocumentDetailsStrings(
@@ -374,10 +390,12 @@ class TestDocumentDetailsInteractor {
             mockRetrieveBookmarkCall(response = false)
             mockIsDocumentRevoked(isRevoked = false)
 
+            // When
             interactor.getDocumentDetails(
                 documentId = mockedPidId,
                 wasIssuerDetailsExpanded = null,
             ).runFlowTest {
+                // Then
                 assertEquals(
                     DocumentDetailsInteractorPartialState.Success(
                         issuerDetails = issuerDetails,
@@ -405,6 +423,7 @@ class TestDocumentDetailsInteractor {
     @Test
     fun `Given Case 3, When getDocumentDetails is called, Then Case 3 Expected Result is returned`() {
         coroutineRule.runTest {
+            // Given
             val mockedDocIsLowOnCredentials = false
             mockShowBatchIssuanceCounterPreference(response = true)
             mockGetDocumentDetailsStrings(
@@ -426,10 +445,12 @@ class TestDocumentDetailsInteractor {
             mockRetrieveBookmarkCall(response = true)
             mockIsDocumentRevoked(isRevoked = false)
 
+            // When
             interactor.getDocumentDetails(
                 documentId = mockedPidId,
                 wasIssuerDetailsExpanded = null,
             ).runFlowTest {
+                // Then
                 assertEquals(
                     DocumentDetailsInteractorPartialState.Success(
                         issuerDetails = issuerDetails,
@@ -457,6 +478,7 @@ class TestDocumentDetailsInteractor {
     @Test
     fun `Given Case 4, When getDocumentDetails is called, Then Case 4 Expected Result is returned`() {
         coroutineRule.runTest {
+            // Given
             val mockedDocIsLowOnCredentials = false
             mockShowBatchIssuanceCounterPreference(response = true)
             mockGetDocumentDetailsStrings(
@@ -478,10 +500,12 @@ class TestDocumentDetailsInteractor {
             mockRetrieveBookmarkCall(response = false)
             mockIsDocumentRevoked(isRevoked = false)
 
+            // When
             interactor.getDocumentDetails(
                 documentId = mockedMdlId,
                 wasIssuerDetailsExpanded = null,
             ).runFlowTest {
+                // Then
                 assertEquals(
                     DocumentDetailsInteractorPartialState.Success(
                         issuerDetails = issuerDetails,
@@ -506,12 +530,15 @@ class TestDocumentDetailsInteractor {
     @Test
     fun `Given Case 5, When getDocumentDetails is called, Then Case 5 Expected Result is returned`() {
         coroutineRule.runTest {
+            // Given
             mockGetDocumentByIdCall(response = null)
 
+            // When
             interactor.getDocumentDetails(
                 documentId = mockedPidId,
                 wasIssuerDetailsExpanded = null,
             ).runFlowTest {
+                // Then
                 assertEquals(
                     DocumentDetailsInteractorPartialState.Failure(
                         error = mockedGenericErrorMessage
@@ -539,6 +566,7 @@ class TestDocumentDetailsInteractor {
     @Test
     fun `Given Case 6, When getDocumentDetails is called, Then Case 6 Expected Result is returned`() {
         coroutineRule.runTest {
+            // Given
             val mockedDocIsLowOnCredentials = false
             mockShowBatchIssuanceCounterPreference(response = true)
             mockGetDocumentDetailsStrings(
@@ -573,10 +601,12 @@ class TestDocumentDetailsInteractor {
             mockRetrieveBookmarkCall(response = false)
             mockIsDocumentRevoked(isRevoked = false)
 
+            // When
             interactor.getDocumentDetails(
                 documentId = mockedPidId,
                 wasIssuerDetailsExpanded = null,
             ).runFlowTest {
+                // Then
                 assertEquals(
                     DocumentDetailsInteractorPartialState.Success(
                         issuerDetails = issuerDetails,
@@ -621,13 +651,16 @@ class TestDocumentDetailsInteractor {
     @Test
     fun `Given Case 7, When getDocumentDetails is called, Then Case 7 Expected Result is returned`() {
         coroutineRule.runTest {
+            // Given
             whenever(walletCoreDocumentsController.getDocumentById(mockedPidId))
                 .thenThrow(mockedExceptionWithMessage)
 
+            // When
             interactor.getDocumentDetails(
                 documentId = mockedPidId,
                 wasIssuerDetailsExpanded = null,
             ).runFlowTest {
+                // Then
                 assertEquals(
                     DocumentDetailsInteractorPartialState.Failure(
                         error = mockedExceptionWithMessage.localizedMessage!!
@@ -649,13 +682,16 @@ class TestDocumentDetailsInteractor {
     @Test
     fun `Given Case 8, When getDocumentDetails is called, Then Case 8 Expected Result is returned`() {
         coroutineRule.runTest {
+            // Given
             whenever(walletCoreDocumentsController.getDocumentById(mockedPidId))
                 .thenThrow(mockedExceptionWithNoMessage)
 
+            // When
             interactor.getDocumentDetails(
                 documentId = mockedPidId,
                 wasIssuerDetailsExpanded = null,
             ).runFlowTest {
+                // Then
                 assertEquals(
                     DocumentDetailsInteractorPartialState.Failure(
                         error = mockedGenericErrorMessage
@@ -675,6 +711,7 @@ class TestDocumentDetailsInteractor {
     @Test
     fun `Given Case 9, When getDocumentDetails is called with wasIssuerDetailsExpanded=true, Then issuerDetails#isExpanded is true`() {
         coroutineRule.runTest {
+            // Given
             mockShowBatchIssuanceCounterPreference(response = true)
             mockGetDocumentDetailsStrings(resourceProvider = resourceProvider)
             val mockedPidWithBasicFields = getMockedPidWithBasicFields()
@@ -683,10 +720,12 @@ class TestDocumentDetailsInteractor {
             mockRetrieveBookmarkCall(response = false)
             mockIsDocumentRevoked(isRevoked = false)
 
+            // When
             interactor.getDocumentDetails(
                 documentId = mockedPidId,
                 wasIssuerDetailsExpanded = true,
             ).runFlowTest {
+                // Then
                 val result = awaitItem()
                 kotlin.test.assertTrue(result is DocumentDetailsInteractorPartialState.Success)
                 assertEquals(true, result.issuerDetails.isExpanded)
@@ -702,6 +741,7 @@ class TestDocumentDetailsInteractor {
     @Test
     fun `Given Case 10, When getDocumentDetails is called for a revoked document, Then DocumentState is Revoked`() {
         coroutineRule.runTest {
+            // Given
             mockShowBatchIssuanceCounterPreference(response = true)
             mockGetDocumentDetailsStrings(resourceProvider = resourceProvider)
             val mockedPidWithBasicFields = getMockedPidWithBasicFields()
@@ -710,10 +750,12 @@ class TestDocumentDetailsInteractor {
             mockRetrieveBookmarkCall(response = false)
             mockIsDocumentRevoked(isRevoked = true)
 
+            // When
             interactor.getDocumentDetails(
                 documentId = mockedPidId,
                 wasIssuerDetailsExpanded = null,
             ).runFlowTest {
+                // Then
                 val result = awaitItem()
                 kotlin.test.assertTrue(result is DocumentDetailsInteractorPartialState.Success)
                 assertEquals(
@@ -734,6 +776,7 @@ class TestDocumentDetailsInteractor {
     @Test
     fun `Given a suspended document, When getDocumentDetails is called, Then the issuer card says it is suspended`() {
         coroutineRule.runTest {
+            // Given
             mockShowBatchIssuanceCounterPreference(response = true)
             mockGetDocumentDetailsStrings(resourceProvider = resourceProvider)
             mockGetDocumentByIdCall(response = getMockedPidWithBasicFields())
@@ -741,10 +784,12 @@ class TestDocumentDetailsInteractor {
             mockRetrieveBookmarkCall(response = false)
             mockIsDocumentRevoked(isRevoked = true, isSuspended = true)
 
+            // When
             interactor.getDocumentDetails(
                 documentId = mockedPidId,
                 wasIssuerDetailsExpanded = null,
             ).runFlowTest {
+                // Then
                 val result = awaitItem()
                 kotlin.test.assertTrue(result is DocumentDetailsInteractorPartialState.Success)
                 assertEquals(
@@ -758,6 +803,7 @@ class TestDocumentDetailsInteractor {
     @Test
     fun `Given show batch issuance counter preference is false, When getDocumentDetails is called, Then credentials info is hidden`() {
         coroutineRule.runTest {
+            // Given
             mockShowBatchIssuanceCounterPreference(response = false)
             mockGetDocumentDetailsStrings(resourceProvider = resourceProvider)
             val mockedPidWithBasicFields = getMockedPidWithBasicFields()
@@ -766,10 +812,12 @@ class TestDocumentDetailsInteractor {
             mockRetrieveBookmarkCall(response = false)
             mockIsDocumentRevoked(isRevoked = false)
 
+            // When
             interactor.getDocumentDetails(
                 documentId = mockedPidId,
                 wasIssuerDetailsExpanded = null,
             ).runFlowTest {
+                // Then
                 val result = awaitItem()
                 assertTrue(result is DocumentDetailsInteractorPartialState.Success)
                 result as DocumentDetailsInteractorPartialState.Success
@@ -779,199 +827,170 @@ class TestDocumentDetailsInteractor {
     }
 
     /**
-     * Case 1:
+     * 1. PID activation is required and the selected document is the only Issued PID.
      *
-     * 1. A documentId and document is PID.
-     * 2. walletCoreDocumentsController.getAllDocuments() returns 1 Document and it is PID.
-     * 3. walletCoreDocumentsController.getDocumentById returns that PID Document.
-     * 4. walletCoreDocumentsController.deleteAllDocuments() returns Failed.
+     * Expected result:
+     * Request full-wallet deletion, which includes any Pending replacements.
      */
     @Test
-    fun `Given Case 1, When deleteDocument is called, Then it returns Failure with failure's error message`() {
+    fun `Given the only issued PID, When deleteDocument is called, Then AllDocumentsDeleted is returned`() =
         coroutineRule.runTest {
-            val mockedPidWithBasicFields = getMockedPidWithBasicFields()
-            mockGetAllDocumentsCall(
-                response = listOf(
-                    mockedPidWithBasicFields
+            // Given
+            val original = getMockedPidWithBasicFields()
+            mockGetDocumentByIdCall(response = original)
+            mockGetAllDocumentsWithTypeCall(response = listOf(original))
+            mockDeleteAllDocumentsCall(response = DeleteAllDocumentsPartialState.Success)
+
+            // When
+            interactor.deleteDocument(documentId = original.id).runFlowTest {
+                // Then
+                assertEquals(
+                    DocumentDetailsInteractorDeleteDocumentPartialState.AllDocumentsDeleted,
+                    awaitItem(),
                 )
-            )
+            }
+            verify(walletCoreDocumentsController).deleteAllDocuments()
+            verify(walletCoreDocumentsController, never()).deleteDocument(any())
+        }
+
+    /**
+     * 1. PID activation is required and the selected PID is the main one among several PIDs.
+     *
+     * Expected result:
+     * Request full-wallet deletion and return AllDocumentsDeleted.
+     */
+    @Test
+    fun `Given the main PID among several PIDs, When deleteDocument is called, Then AllDocumentsDeleted is returned`() =
+        coroutineRule.runTest {
+            // Given
+            val mainPid = getMockedOldestPidWithBasicFields()
+            val otherPid = getMockedPidWithBasicFields()
+            mockGetDocumentByIdCall(response = mainPid)
+            mockGetAllDocumentsWithTypeCall(response = listOf(mainPid, otherPid))
+            mockGetMainPidDocument(response = mainPid)
+            mockDeleteAllDocumentsCall(response = DeleteAllDocumentsPartialState.Success)
+
+            // When
+            interactor.deleteDocument(documentId = mainPid.id).runFlowTest {
+                // Then
+                assertEquals(
+                    DocumentDetailsInteractorDeleteDocumentPartialState.AllDocumentsDeleted,
+                    awaitItem(),
+                )
+            }
+            verify(walletCoreDocumentsController).deleteAllDocuments()
+            verify(walletCoreDocumentsController, never()).deleteDocument(any())
+        }
+
+    /**
+     * 1. PID activation is optional and the selected document is a PID.
+     *
+     * Expected result:
+     * Delete only the selected ID, leaving any replacement intact.
+     */
+    @Test
+    fun `Given optional PID activation, When deleteDocument is called for a PID, Then SingleDocumentDeleted is returned`() =
+        coroutineRule.runTest {
+            // Given
+            whenever(configLogic.forcePidActivation).thenReturn(false)
+            mockGetDocumentByIdCall(response = getMockedPidWithBasicFields())
+            mockDeleteDocumentCall(response = DeleteDocumentPartialState.Success)
+
+            // When
+            interactor.deleteDocument(documentId = mockedPidId).runFlowTest {
+                // Then
+                assertEquals(
+                    DocumentDetailsInteractorDeleteDocumentPartialState.SingleDocumentDeleted,
+                    awaitItem(),
+                )
+            }
+            verify(walletCoreDocumentsController).deleteDocument(mockedPidId)
+            verify(walletCoreDocumentsController, never()).deleteAllDocuments()
+        }
+
+    /**
+     * 1. PID activation is required and the selected PID is not the main PID.
+     *
+     * Expected result:
+     * Delete only the selected ID.
+     */
+    @Test
+    fun `Given a PID that is not the main PID, When deleteDocument is called, Then SingleDocumentDeleted is returned`() =
+        coroutineRule.runTest {
+            // Given
+            val mainPid = getMockedOldestPidWithBasicFields()
+            val otherPid = getMockedPidWithBasicFields()
+            mockGetDocumentByIdCall(response = otherPid)
+            mockGetAllDocumentsWithTypeCall(response = listOf(mainPid, otherPid))
+            mockGetMainPidDocument(response = mainPid)
+            mockDeleteDocumentCall(response = DeleteDocumentPartialState.Success)
+
+            // When
+            interactor.deleteDocument(documentId = otherPid.id).runFlowTest {
+                // Then
+                assertEquals(
+                    DocumentDetailsInteractorDeleteDocumentPartialState.SingleDocumentDeleted,
+                    awaitItem(),
+                )
+            }
+            verify(walletCoreDocumentsController).deleteDocument(otherPid.id)
+            verify(walletCoreDocumentsController, never()).deleteAllDocuments()
+        }
+
+    /**
+     * 1. PID activation is required and the selected document is an mDL.
+     *
+     * Expected result:
+     * Delete only the selected ID, leaving any replacement intact.
+     */
+    @Test
+    fun `Given an mDL, When deleteDocument is called, Then SingleDocumentDeleted is returned`() =
+        coroutineRule.runTest {
+            // Given
+            mockGetDocumentByIdCall(response = getMockedMdlWithBasicFields())
+            mockDeleteDocumentCall(response = DeleteDocumentPartialState.Success)
+
+            // When
+            interactor.deleteDocument(documentId = mockedMdlId).runFlowTest {
+                // Then
+                assertEquals(
+                    DocumentDetailsInteractorDeleteDocumentPartialState.SingleDocumentDeleted,
+                    awaitItem(),
+                )
+            }
+            verify(walletCoreDocumentsController).deleteDocument(mockedMdlId)
+            verify(walletCoreDocumentsController, never()).deleteAllDocuments()
+        }
+
+    /**
+     * 1. Removing the only Issued PID requests full-wallet deletion, which fails.
+     *
+     * Expected result:
+     * Forward the failure without reporting AllDocumentsDeleted.
+     */
+    @Test
+    fun `Given the full deletion fails for the only issued PID, When deleteDocument is called, Then the failure is returned`() =
+        coroutineRule.runTest {
+            // Given
+            val original = getMockedPidWithBasicFields()
+            mockGetDocumentByIdCall(response = original)
+            mockGetAllDocumentsWithTypeCall(response = listOf(original))
             mockDeleteAllDocumentsCall(
-                response = DeleteAllDocumentsPartialState.Failure(
-                    errorMessage = mockedPlainFailureMessage
-                )
-            )
-            mockGetDocumentByIdCall(
-                response = mockedPidWithBasicFields
+                response = DeleteAllDocumentsPartialState.Failure(mockedPlainFailureMessage)
             )
 
-            interactor.deleteDocument(
-                documentId = mockedPidId,
-            ).runFlowTest {
+            // When
+            interactor.deleteDocument(documentId = original.id).runFlowTest {
+                // Then
                 assertEquals(
                     DocumentDetailsInteractorDeleteDocumentPartialState.Failure(
-                        errorMessage = mockedPlainFailureMessage
+                        mockedPlainFailureMessage
                     ),
-                    awaitItem()
+                    awaitItem(),
                 )
             }
+            verify(walletCoreDocumentsController, never()).deleteDocument(any())
         }
-    }
-
-    /**
-     * Case 2:
-     *
-     * 1. A documentId and document is PID.
-     * 2. walletCoreDocumentsController.getAllDocuments() returns 1 Document and it is PID.
-     * 3. walletCoreDocumentsController.getDocumentById returns that PID Document.
-     * 4. walletCoreDocumentsController.deleteAllDocuments() returns Success.
-     */
-    @Test
-    fun `Given Case 2, When deleteDocument is called, Then it returns AllDocumentsDeleted`() {
-        coroutineRule.runTest {
-            val mockedPidWithBasicFields = getMockedPidWithBasicFields()
-            mockGetAllDocumentsCall(
-                response = listOf(
-                    mockedPidWithBasicFields
-                )
-            )
-            mockDeleteAllDocumentsCall(response = DeleteAllDocumentsPartialState.Success)
-            mockGetDocumentByIdCall(
-                response = mockedPidWithBasicFields
-            )
-
-            interactor.deleteDocument(
-                documentId = mockedPidId,
-            ).runFlowTest {
-                assertEquals(
-                    DocumentDetailsInteractorDeleteDocumentPartialState.AllDocumentsDeleted,
-                    awaitItem()
-                )
-            }
-        }
-    }
-
-    /**
-     * Case 3:
-     *
-     * 1. A documentId and document is PID.
-     * 2. walletCoreDocumentsController.getAllDocuments() returns more than 1 PIDs
-     * 3. walletCoreDocumentsController.getDocumentById returns the oldest Document.
-     * 4. walletCoreDocumentsController.deleteAllDocuments() returns Success.
-     */
-    @Test
-    fun `Given Case 3, When deleteDocument is called, Then it returns AllDocumentsDeleted`() {
-        coroutineRule.runTest {
-            val mockedMdlWithBasicFields = getMockedMdlWithBasicFields()
-            val mockedPidWithBasicFields = getMockedPidWithBasicFields()
-            val mockedOldestPidWithBasicFields = getMockedOldestPidWithBasicFields()
-
-            mockGetAllDocumentsCall(
-                response = listOf(
-                    mockedMdlWithBasicFields,
-                    mockedPidWithBasicFields,
-                    mockedOldestPidWithBasicFields
-                )
-            )
-            mockDeleteAllDocumentsCall(response = DeleteAllDocumentsPartialState.Success)
-            mockGetDocumentByIdCall(
-                response = mockedOldestPidWithBasicFields
-            )
-
-            interactor.deleteDocument(
-                documentId = mockedOldestPidId,
-            ).runFlowTest {
-                assertEquals(
-                    DocumentDetailsInteractorDeleteDocumentPartialState.AllDocumentsDeleted,
-                    awaitItem()
-                )
-            }
-        }
-    }
-
-    /**
-     * Case 4:
-     *
-     * 1. A documentId and document is PID.
-     * 2. walletCoreDocumentsController.getAllDocuments(documentIdentifier: DocumentIdentifier)
-     *    returns more than 1 PIDs
-     *      AND the documentId we are about to delete is NOT the one of the oldest PID.
-     * 3. walletCoreDocumentsController.deleteDocument() returns Success.
-     */
-    @Test
-    fun `Given Case 4, When deleteDocument is called, Then it returns SingleDocumentDeleted`() {
-        coroutineRule.runTest {
-            val mockedPidWithBasicFields = getMockedPidWithBasicFields()
-            val mockedOldestPidWithBasicFields = getMockedOldestPidWithBasicFields()
-
-            mockGetAllDocumentsWithTypeCall(
-                response = listOf(
-                    mockedPidWithBasicFields,
-                    mockedOldestPidWithBasicFields
-                )
-            )
-            mockDeleteDocumentCall(response = DeleteDocumentPartialState.Success)
-            mockGetMainPidDocument(mockedOldestPidWithBasicFields)
-
-            interactor.deleteDocument(
-                documentId = mockedPidId,
-            ).runFlowTest {
-                assertEquals(
-                    DocumentDetailsInteractorDeleteDocumentPartialState.SingleDocumentDeleted,
-                    awaitItem()
-                )
-            }
-        }
-    }
-
-    /**
-     * Case 5:
-     *
-     * 1. A documentId and document is mDL.
-     * 2. walletCoreDocumentsController.deleteDocument() returns Failed.
-     */
-    @Test
-    fun `Given Case 5, When deleteDocument is called, Then it returns Failure with failure's error message`() {
-        coroutineRule.runTest {
-            mockDeleteDocumentCall(
-                response = DeleteDocumentPartialState.Failure(
-                    errorMessage = mockedPlainFailureMessage
-                )
-            )
-
-            interactor.deleteDocument(
-                documentId = mockedMdlId,
-            ).runFlowTest {
-                assertEquals(
-                    DocumentDetailsInteractorDeleteDocumentPartialState.Failure(
-                        errorMessage = mockedPlainFailureMessage
-                    ),
-                    awaitItem()
-                )
-            }
-        }
-    }
-
-    /**
-     * Case 6:
-     *
-     * 1. A documentId and document is mDL.
-     * 2. walletCoreDocumentsController.deleteDocument() returns Success.
-     */
-    @Test
-    fun `Given Case 6, When deleteDocument is called, Then it returns SingleDocumentDeleted`() {
-        coroutineRule.runTest {
-            mockDeleteDocumentCall(response = DeleteDocumentPartialState.Success)
-
-            interactor.deleteDocument(
-                documentId = mockedMdlId,
-            ).runFlowTest {
-                assertEquals(
-                    DocumentDetailsInteractorDeleteDocumentPartialState.SingleDocumentDeleted,
-                    awaitItem()
-                )
-            }
-        }
-    }
 
     /**
      * Case 7:
@@ -982,12 +1001,15 @@ class TestDocumentDetailsInteractor {
     @Test
     fun `Given Case 7, When deleteDocument is called, Then it returns Failure with the exception's localized message`() {
         coroutineRule.runTest {
+            // Given
             whenever(walletCoreDocumentsController.deleteDocument(mockedMdlId))
                 .thenThrow(mockedExceptionWithMessage)
 
+            // When
             interactor.deleteDocument(
                 documentId = mockedMdlId,
             ).runFlowTest {
+                // Then
                 assertEquals(
                     DocumentDetailsInteractorDeleteDocumentPartialState.Failure(
                         errorMessage = mockedExceptionWithMessage.localizedMessage!!
@@ -1007,12 +1029,15 @@ class TestDocumentDetailsInteractor {
     @Test
     fun `Given Case 8, When deleteDocument is called, Then it returns Failure with the generic error message`() {
         coroutineRule.runTest {
+            // Given
             whenever(walletCoreDocumentsController.deleteDocument(mockedMdlId))
                 .thenThrow(mockedExceptionWithNoMessage)
 
+            // When
             interactor.deleteDocument(
                 documentId = mockedMdlId,
             ).runFlowTest {
+                // Then
                 assertEquals(
                     DocumentDetailsInteractorDeleteDocumentPartialState.Failure(
                         errorMessage = mockedGenericErrorMessage
@@ -1024,170 +1049,89 @@ class TestDocumentDetailsInteractor {
     }
 
     /**
-     * Case 9 (deleteDocument):
-     * forcePidActivation=false → shouldDeleteAllDocuments=false (short-circuit on `&&`)
-     * → deleteDocument single-document path.
+     * 1. Deleting an mDL fails.
+     *
+     * Expected result:
+     * Forward the single-document deletion failure.
      */
     @Test
-    fun `Given Case 9, When deleteDocument is called with forcePidActivation false, Then SingleDocumentDeleted is returned`() {
+    fun `Given the deletion of an mDL fails, When deleteDocument is called, Then the failure is returned`() =
         coroutineRule.runTest {
-            whenever(configLogic.forcePidActivation).thenReturn(false)
-            val mockedPidWithBasicFields = getMockedPidWithBasicFields()
-            mockGetDocumentByIdCall(response = mockedPidWithBasicFields)
-            mockDeleteDocumentCall(response = DeleteDocumentPartialState.Success)
+            // Given
+            mockGetDocumentByIdCall(response = getMockedMdlWithBasicFields())
+            mockDeleteDocumentCall(
+                response = DeleteDocumentPartialState.Failure(mockedPlainFailureMessage)
+            )
 
-            interactor.deleteDocument(documentId = mockedPidId).runFlowTest {
-                assertEquals(
-                    DocumentDetailsInteractorDeleteDocumentPartialState.SingleDocumentDeleted,
-                    awaitItem()
-                )
-            }
-        }
-    }
-
-    /**
-     * Case 10 (deleteDocument):
-     * The fetched document is non-PID (e.g., mDL) → shouldDeleteAllDocuments=false
-     * (short-circuit on docIdentifier check) → deleteDocument single-document path.
-     */
-    @Test
-    fun `Given Case 10, When deleteDocument is called for a non-PID document, Then SingleDocumentDeleted is returned`() {
-        coroutineRule.runTest {
-            val mockedMdlWithBasicFields = getMockedMdlWithBasicFields()
-            mockGetDocumentByIdCall(response = mockedMdlWithBasicFields)
-            mockDeleteDocumentCall(response = DeleteDocumentPartialState.Success)
-
+            // When
             interactor.deleteDocument(documentId = mockedMdlId).runFlowTest {
+                // Then
                 assertEquals(
-                    DocumentDetailsInteractorDeleteDocumentPartialState.SingleDocumentDeleted,
-                    awaitItem()
+                    DocumentDetailsInteractorDeleteDocumentPartialState.Failure(
+                        mockedPlainFailureMessage
+                    ),
+                    awaitItem(),
                 )
             }
         }
-    }
 
     /**
-     * Case 11 (deleteDocument):
-     * The document is an SdJwt PID → the `docType` resolution falls through the
-     * `(format as? MsoMdocFormat)?.docType ?: (format as? SdJwtVcFormat)?.vct` chain to the
-     * SdJwt branch (line 598). With forcePidActivation=true and one SdJwt PID, the
-     * shouldDeleteAllDocuments branch returns true → deleteAllDocuments path.
+     * 1. PID activation is required and the only Issued PID uses the SD-JWT format.
+     *
+     * Expected result:
+     * Apply the same full-wallet deletion rule as for an mdoc PID.
      */
     @Test
-    fun `Given Case 11, When deleteDocument is called for an SdJwt PID, Then AllDocumentsDeleted is returned`() {
+    fun `Given the only issued PID in SD-JWT, When deleteDocument is called, Then AllDocumentsDeleted is returned`() =
         coroutineRule.runTest {
-            val sdJwtPid = eu.europa.ec.testfeature.util.getMockedSdJwtPidWithBasicFields()
-            mockGetAllDocumentsCall(response = listOf(sdJwtPid))
-            mockGetAllDocumentsWithTypeCall(response = listOf(sdJwtPid))
-            mockGetDocumentByIdCall(response = sdJwtPid)
+            // Given
+            val original = getMockedSdJwtPidWithBasicFields()
+            mockGetDocumentByIdCall(response = original)
+            mockGetAllDocumentsWithTypeCall(response = listOf(original))
             mockDeleteAllDocumentsCall(response = DeleteAllDocumentsPartialState.Success)
 
-            interactor.deleteDocument(documentId = sdJwtPid.id).runFlowTest {
+            // When
+            interactor.deleteDocument(documentId = original.id).runFlowTest {
+                // Then
                 assertEquals(
                     DocumentDetailsInteractorDeleteDocumentPartialState.AllDocumentsDeleted,
-                    awaitItem()
+                    awaitItem(),
                 )
             }
+            verify(walletCoreDocumentsController).deleteAllDocuments()
+            verify(walletCoreDocumentsController, never()).deleteDocument(any())
         }
-    }
 
     /**
-     * Case 12 (deleteDocument):
-     * Multiple PID documents exist; the document being deleted is NOT the main PID
-     * (allPidDocuments.count > 1 AND getMainPidDocument().id != documentId).
-     * → shouldDeleteAllDocuments evaluates false → single-document delete path.
+     * 1. PID activation is required and the wallet holds two issued PIDs.
+     * 2. The wallet cannot identify the main PID.
+     *
+     * Expected result:
+     * Remove deletes only the selected PID.
      */
     @Test
-    fun `Given Case 12, When deleteDocument is called for a non-main PID with multiple PIDs, Then SingleDocumentDeleted is returned`() {
+    fun `Given two PIDs and no main PID, When deleteDocument is called, Then only the selected PID is deleted`() =
         coroutineRule.runTest {
-            val mainPid = getMockedPidWithBasicFields()
+            // Given
+            val selectedPid = getMockedPidWithBasicFields()
             val otherPid = getMockedOldestPidWithBasicFields()
-            mockGetAllDocumentsWithTypeCall(response = listOf(mainPid, otherPid))
-            mockGetDocumentByIdCall(response = otherPid)
-            mockGetMainPidDocument(response = mainPid)
-            mockDeleteDocumentCall(response = DeleteDocumentPartialState.Success)
-
-            interactor.deleteDocument(documentId = otherPid.id).runFlowTest {
-                assertEquals(
-                    DocumentDetailsInteractorDeleteDocumentPartialState.SingleDocumentDeleted,
-                    awaitItem()
-                )
-            }
-        }
-    }
-
-    /**
-     * Case 13 (deleteDocument):
-     * forcePidActivation=true, doc is PID, allPidDocuments has exactly 1 entry → the
-     * `if (allPidDocuments.count() > 1)` false branch runs → `else true` returns true →
-     * shouldDeleteAllDocuments=true → deleteAllDocuments path with single PID present.
-     */
-    @Test
-    fun `Given Case 13, When deleteDocument is called for the single PID, Then AllDocumentsDeleted is returned`() {
-        coroutineRule.runTest {
-            val mainPid = getMockedPidWithBasicFields()
-            mockGetAllDocumentsWithTypeCall(response = listOf(mainPid))
-            mockGetDocumentByIdCall(response = mainPid)
-            mockDeleteAllDocumentsCall(response = DeleteAllDocumentsPartialState.Success)
-
-            interactor.deleteDocument(documentId = mainPid.id).runFlowTest {
-                assertEquals(
-                    DocumentDetailsInteractorDeleteDocumentPartialState.AllDocumentsDeleted,
-                    awaitItem()
-                )
-            }
-        }
-    }
-
-    /**
-     * Case 15 (deleteDocument):
-     * Multiple PIDs exist but getMainPidDocument returns null → the `?.id` safe-call returns
-     * null → `null == documentId` is false → shouldDeleteAllDocuments=false →
-     * SingleDocumentDeleted.
-     */
-    @Test
-    fun `Given Case 15, When deleteDocument is called and getMainPidDocument returns null, Then SingleDocumentDeleted is returned`() {
-        coroutineRule.runTest {
-            val pid1 = getMockedPidWithBasicFields()
-            val pid2 = getMockedOldestPidWithBasicFields()
-            mockGetAllDocumentsWithTypeCall(response = listOf(pid1, pid2))
-            mockGetDocumentByIdCall(response = pid1)
+            mockGetDocumentByIdCall(response = selectedPid)
+            mockGetAllDocumentsWithTypeCall(response = listOf(selectedPid, otherPid))
             mockGetMainPidDocument(response = null)
             mockDeleteDocumentCall(response = DeleteDocumentPartialState.Success)
 
-            interactor.deleteDocument(documentId = pid1.id).runFlowTest {
+            // When
+            interactor.deleteDocument(documentId = selectedPid.id).runFlowTest {
+                // Then
                 assertEquals(
                     DocumentDetailsInteractorDeleteDocumentPartialState.SingleDocumentDeleted,
-                    awaitItem()
+                    awaitItem(),
                 )
             }
+            verify(walletCoreDocumentsController).deleteDocument(selectedPid.id)
+            verify(walletCoreDocumentsController, never()).deleteDocument(otherPid.id)
+            verify(walletCoreDocumentsController, never()).deleteAllDocuments()
         }
-    }
-
-    /**
-     * Case 14 (deleteDocument):
-     * forcePidActivation=true, doc is PID, multiple PIDs exist, AND getMainPidDocument().id
-     * matches the documentId being deleted → the inner `getMainPidDocument()?.id == documentId`
-     * branch evaluates true → shouldDeleteAllDocuments=true → deleteAllDocuments path.
-     */
-    @Test
-    fun `Given Case 14, When deleteDocument is called for the main PID with multiple PIDs, Then AllDocumentsDeleted is returned`() {
-        coroutineRule.runTest {
-            val mainPid = getMockedPidWithBasicFields()
-            val otherPid = getMockedOldestPidWithBasicFields()
-            mockGetAllDocumentsWithTypeCall(response = listOf(mainPid, otherPid))
-            mockGetDocumentByIdCall(response = mainPid)
-            mockGetMainPidDocument(response = mainPid)
-            mockDeleteAllDocumentsCall(response = DeleteAllDocumentsPartialState.Success)
-
-            interactor.deleteDocument(documentId = mainPid.id).runFlowTest {
-                assertEquals(
-                    DocumentDetailsInteractorDeleteDocumentPartialState.AllDocumentsDeleted,
-                    awaitItem()
-                )
-            }
-        }
-    }
 
     /**
      * Case 1:
@@ -1200,9 +1144,12 @@ class TestDocumentDetailsInteractor {
     @Test
     fun `Given Case 1, When storeBookmark is called, Then the expected result is returned`() {
         coroutineRule.runTest {
+            // Given
             mockStoreBookmarkCall(bookmarkId = mockedBookmarkId)
 
+            // When
             interactor.storeBookmark(documentId = mockedBookmarkId).runFlowTest {
+                // Then
                 assertEquals(
                     DocumentDetailsInteractorStoreBookmarkPartialState.Success(
                         bookmarkId = mockedBookmarkId
@@ -1223,12 +1170,15 @@ class TestDocumentDetailsInteractor {
     @Test
     fun `Given Case 2, When storeBookmark is called, Then the expected result is returned`() {
         coroutineRule.runTest {
+            // Given
             mockStoreBookmarkCall(
                 bookmarkId = mockedBookmarkId,
                 throwable = mockedExceptionWithMessage
             )
 
+            // When
             interactor.storeBookmark(documentId = mockedBookmarkId).runFlowTest {
+                // Then
                 assertEquals(
                     DocumentDetailsInteractorStoreBookmarkPartialState.Failure,
                     awaitItem()
@@ -1247,9 +1197,12 @@ class TestDocumentDetailsInteractor {
     @Test
     fun `Given Case 1, When deleteBookmark is called, Then the expected result is returned`() {
         coroutineRule.runTest {
+            // Given
             mockDeleteBookmarkCall(bookmarkId = mockedBookmarkId)
 
+            // When
             interactor.deleteBookmark(documentId = mockedBookmarkId).runFlowTest {
+                // Then
                 assertEquals(
                     DocumentDetailsInteractorDeleteBookmarkPartialState.Success,
                     awaitItem()
@@ -1268,12 +1221,15 @@ class TestDocumentDetailsInteractor {
     @Test
     fun `Given Case 2, When deleteBookmark is called, Then the expected result is returned`() {
         coroutineRule.runTest {
+            // Given
             mockDeleteBookmarkCall(
                 bookmarkId = mockedBookmarkId,
                 throwable = mockedExceptionWithMessage
             )
 
+            // When
             interactor.deleteBookmark(documentId = mockedBookmarkId).runFlowTest {
+                // Then
                 assertEquals(
                     DocumentDetailsInteractorDeleteBookmarkPartialState.Failure,
                     awaitItem()
@@ -1285,6 +1241,7 @@ class TestDocumentDetailsInteractor {
     @Test
     fun `Given controller emits DeferredSuccess, When reIssueDocument is called, Then Success is emitted`() {
         coroutineRule.runTest {
+            // Given
             whenever(
                 walletCoreDocumentsController.reIssueDocument(
                     documentId = mockedPidId,
@@ -1297,10 +1254,12 @@ class TestDocumentDetailsInteractor {
                 ).toFlow()
             )
 
+            // When
             interactor.reIssueDocument(
                 documentId = mockedPidId,
                 issuerId = mockedReIssueIssuerId,
             ).runFlowTest {
+                // Then
                 assertEquals(
                     DocumentDetailsInteractorIssuancePartialState.Success,
                     awaitItem()
@@ -1312,6 +1271,7 @@ class TestDocumentDetailsInteractor {
     @Test
     fun `Given controller emits Failure, When reIssueDocument is called, Then Failure with the same message is emitted`() {
         coroutineRule.runTest {
+            // Given
             whenever(
                 walletCoreDocumentsController.reIssueDocument(
                     documentId = mockedPidId,
@@ -1323,10 +1283,12 @@ class TestDocumentDetailsInteractor {
                     .toFlow()
             )
 
+            // When
             interactor.reIssueDocument(
                 documentId = mockedPidId,
                 issuerId = mockedReIssueIssuerId,
             ).runFlowTest {
+                // Then
                 assertEquals(
                     DocumentDetailsInteractorIssuancePartialState.Failure(
                         errorMessage = mockedPlainFailureMessage
@@ -1340,6 +1302,7 @@ class TestDocumentDetailsInteractor {
     @Test
     fun `Given controller emits IssuerNotTrusted for the access certificate, When reIssueDocument is called, Then IssuerNotTrusted with that reason is emitted`() {
         coroutineRule.runTest {
+            // Given
             whenever(
                 walletCoreDocumentsController.reIssueDocument(
                     documentId = mockedPidId,
@@ -1352,10 +1315,12 @@ class TestDocumentDetailsInteractor {
                 ).toFlow()
             )
 
+            // When
             interactor.reIssueDocument(
                 documentId = mockedPidId,
                 issuerId = mockedReIssueIssuerId,
             ).runFlowTest {
+                // Then
                 assertEquals(
                     DocumentDetailsInteractorIssuancePartialState.IssuerNotTrusted(
                         reason = UntrustedIssuerReasonDomain.ACCESS_CERTIFICATE
@@ -1369,6 +1334,7 @@ class TestDocumentDetailsInteractor {
     @Test
     fun `Given controller emits Success, When reIssueDocument is called, Then Success is emitted`() {
         coroutineRule.runTest {
+            // Given
             whenever(
                 walletCoreDocumentsController.reIssueDocument(
                     documentId = mockedPidId,
@@ -1381,10 +1347,12 @@ class TestDocumentDetailsInteractor {
                 ).toFlow()
             )
 
+            // When
             interactor.reIssueDocument(
                 documentId = mockedPidId,
                 issuerId = mockedReIssueIssuerId,
             ).runFlowTest {
+                // Then
                 assertEquals(
                     DocumentDetailsInteractorIssuancePartialState.Success,
                     awaitItem()
@@ -1393,9 +1361,41 @@ class TestDocumentDetailsInteractor {
         }
     }
 
+    /**
+     * A Deferred result completes the manual submission while the replacement keeps polling.
+     */
+    @Test
+    fun `Given a Deferred replacement, When the user reissues the original again, Then each submission succeeds independently`() =
+        coroutineRule.runTest {
+            // Given
+            val replacements = listOf("R1", "R2", "R3").iterator()
+            whenever(
+                walletCoreDocumentsController.reIssueDocument(
+                    documentId = mockedPidId,
+                    issuerId = mockedReIssueIssuerId,
+                    allowAuthorizationFallback = true,
+                )
+            ).thenAnswer {
+                IssueDocumentsPartialState.DeferredSuccess(
+                    deferredDocuments = mapOf(replacements.next() to mockedMdocPidNameSpace)
+                ).toFlow()
+            }
+
+            // When
+            repeat(3) {
+                interactor.reIssueDocument(mockedPidId, mockedReIssueIssuerId).runFlowTest {
+                    // Then
+                    assertEquals(DocumentDetailsInteractorIssuancePartialState.Success, awaitItem())
+                }
+            }
+            verify(walletCoreDocumentsController, times(3))
+                .reIssueDocument(mockedPidId, mockedReIssueIssuerId, true)
+        }
+
     @Test
     fun `Given a re-issuance that succeeds, When reIssueDocument is called, Then it runs as an external flow that ends with the outcome`() {
         coroutineRule.runTest {
+            // Given
             whenever(
                 walletCoreDocumentsController.reIssueDocument(
                     documentId = mockedPidId,
@@ -1408,10 +1408,12 @@ class TestDocumentDetailsInteractor {
                 ).toFlow()
             )
 
+            // When
             interactor.reIssueDocument(
                 documentId = mockedPidId,
                 issuerId = mockedReIssueIssuerId,
             ).runFlowTest {
+                // Then
                 awaitItem()
             }
 
@@ -1424,6 +1426,7 @@ class TestDocumentDetailsInteractor {
     @Test
     fun `Given a re-issuance that fails, When reIssueDocument is called, Then the external flow ends with the failure`() {
         coroutineRule.runTest {
+            // Given
             whenever(
                 walletCoreDocumentsController.reIssueDocument(
                     documentId = mockedPidId,
@@ -1436,10 +1439,12 @@ class TestDocumentDetailsInteractor {
                 ).toFlow()
             )
 
+            // When
             interactor.reIssueDocument(
                 documentId = mockedPidId,
                 issuerId = mockedReIssueIssuerId,
             ).runFlowTest {
+                // Then
                 awaitItem()
             }
 
@@ -1452,14 +1457,17 @@ class TestDocumentDetailsInteractor {
     @Test
     fun `Given a revoked document, When reIssueDocument is called, Then it is refused and nothing is re-issued`() {
         coroutineRule.runTest {
+            // Given
             mockIsDocumentRevoked(isRevoked = true)
             whenever(resourceProvider.getString(R.string.document_details_reissue_blocked_text))
                 .thenReturn(mockedReIssueBlockedMessage)
 
+            // When
             interactor.reIssueDocument(
                 documentId = mockedPidId,
                 issuerId = mockedReIssueIssuerId,
             ).runFlowTest {
+                // Then
                 assertEquals(
                     DocumentDetailsInteractorIssuancePartialState.Blocked(
                         errorMessage = mockedReIssueBlockedMessage
@@ -1481,14 +1489,17 @@ class TestDocumentDetailsInteractor {
     @Test
     fun `Given a suspended document, When reIssueDocument is called, Then it is refused and nothing is re-issued`() {
         coroutineRule.runTest {
+            // Given
             mockIsDocumentRevoked(isRevoked = true, isSuspended = true)
             whenever(resourceProvider.getString(R.string.document_details_reissue_blocked_text))
                 .thenReturn(mockedReIssueBlockedMessage)
 
+            // When
             interactor.reIssueDocument(
                 documentId = mockedPidId,
                 issuerId = mockedReIssueIssuerId,
             ).runFlowTest {
+                // Then
                 assertEquals(
                     DocumentDetailsInteractorIssuancePartialState.Blocked(
                         errorMessage = mockedReIssueBlockedMessage
@@ -1510,13 +1521,16 @@ class TestDocumentDetailsInteractor {
     @Test
     fun `Given the revocation records cannot be read, When reIssueDocument is called, Then it is refused and nothing is re-issued`() {
         coroutineRule.runTest {
+            // Given
             whenever(walletCoreDocumentsController.isDocumentRevoked(mockedPidId))
                 .thenThrow(RuntimeException(mockedPlainFailureMessage))
 
+            // When
             interactor.reIssueDocument(
                 documentId = mockedPidId,
                 issuerId = mockedReIssueIssuerId,
             ).runFlowTest {
+                // Then
                 assertEquals(
                     DocumentDetailsInteractorIssuancePartialState.Failure(
                         errorMessage = mockedPlainFailureMessage
@@ -1538,6 +1552,7 @@ class TestDocumentDetailsInteractor {
     @Test
     fun `Given controller emits PartialSuccess, When reIssueDocument is called, Then Success is emitted`() {
         coroutineRule.runTest {
+            // Given
             whenever(
                 walletCoreDocumentsController.reIssueDocument(
                     documentId = mockedPidId,
@@ -1551,10 +1566,12 @@ class TestDocumentDetailsInteractor {
                 ).toFlow()
             )
 
+            // When
             interactor.reIssueDocument(
                 documentId = mockedPidId,
                 issuerId = mockedReIssueIssuerId,
             ).runFlowTest {
+                // Then
                 assertEquals(
                     DocumentDetailsInteractorIssuancePartialState.Success,
                     awaitItem()
@@ -1570,6 +1587,7 @@ class TestDocumentDetailsInteractor {
     @Test
     fun `Given controller emits PartialSuccessWithUntrustedIssuer, When reIssueDocument is called, Then Success is emitted`() {
         coroutineRule.runTest {
+            // Given
             whenever(
                 walletCoreDocumentsController.reIssueDocument(
                     documentId = mockedPidId,
@@ -1584,10 +1602,12 @@ class TestDocumentDetailsInteractor {
                 ).toFlow()
             )
 
+            // When
             interactor.reIssueDocument(
                 documentId = mockedPidId,
                 issuerId = mockedReIssueIssuerId,
             ).runFlowTest {
+                // Then
                 assertEquals(
                     DocumentDetailsInteractorIssuancePartialState.Success,
                     awaitItem()
@@ -1599,6 +1619,7 @@ class TestDocumentDetailsInteractor {
     @Test
     fun `Given controller emits UserAuthRequired, When reIssueDocument is called, Then UserAuthRequired is emitted`() {
         coroutineRule.runTest {
+            // Given
             val crypto = BiometricCrypto(cryptoObject = null)
             val resultHandler = DeviceAuthenticationResult()
             whenever(
@@ -1614,10 +1635,12 @@ class TestDocumentDetailsInteractor {
                 ).toFlow()
             )
 
+            // When
             interactor.reIssueDocument(
                 documentId = mockedPidId,
                 issuerId = mockedReIssueIssuerId,
             ).runFlowTest {
+                // Then
                 assertEquals(
                     DocumentDetailsInteractorIssuancePartialState.UserAuthRequired(
                         crypto = crypto,
@@ -1632,6 +1655,7 @@ class TestDocumentDetailsInteractor {
     @Test
     fun `Given controller throws with message, When reIssueDocument is called, Then Failure with localized message is emitted`() {
         coroutineRule.runTest {
+            // Given
             whenever(
                 walletCoreDocumentsController.reIssueDocument(
                     documentId = mockedPidId,
@@ -1640,10 +1664,12 @@ class TestDocumentDetailsInteractor {
                 )
             ).thenThrow(mockedExceptionWithMessage)
 
+            // When
             interactor.reIssueDocument(
                 documentId = mockedPidId,
                 issuerId = mockedReIssueIssuerId,
             ).runFlowTest {
+                // Then
                 assertEquals(
                     DocumentDetailsInteractorIssuancePartialState.Failure(
                         errorMessage = mockedExceptionWithMessage.localizedMessage!!
@@ -1657,6 +1683,7 @@ class TestDocumentDetailsInteractor {
     @Test
     fun `Given controller throws without message, When reIssueDocument is called, Then Failure with generic message is emitted`() {
         coroutineRule.runTest {
+            // Given
             whenever(
                 walletCoreDocumentsController.reIssueDocument(
                     documentId = mockedPidId,
@@ -1665,10 +1692,12 @@ class TestDocumentDetailsInteractor {
                 )
             ).thenThrow(mockedExceptionWithNoMessage)
 
+            // When
             interactor.reIssueDocument(
                 documentId = mockedPidId,
                 issuerId = mockedReIssueIssuerId,
             ).runFlowTest {
+                // Then
                 assertEquals(
                     DocumentDetailsInteractorIssuancePartialState.Failure(
                         errorMessage = mockedGenericErrorMessage
@@ -1686,6 +1715,7 @@ class TestDocumentDetailsInteractor {
     @Test
     fun `Given controller emits IssuerNotTrusted for the registration certificate, When reIssueDocument is called, Then IssuerNotTrusted with that reason is emitted`() {
         coroutineRule.runTest {
+            // Given
             whenever(
                 walletCoreDocumentsController.reIssueDocument(
                     documentId = mockedPidId,
@@ -1698,10 +1728,12 @@ class TestDocumentDetailsInteractor {
                 ).toFlow()
             )
 
+            // When
             interactor.reIssueDocument(
                 documentId = mockedPidId,
                 issuerId = mockedReIssueIssuerId,
             ).runFlowTest {
+                // Then
                 assertEquals(
                     DocumentDetailsInteractorIssuancePartialState.IssuerNotTrusted(
                         reason = UntrustedIssuerReasonDomain.REGISTRATION_CERTIFICATE
@@ -1714,12 +1746,14 @@ class TestDocumentDetailsInteractor {
 
     @Test
     fun `Given biometrics availability is CanAuthenticate, When handleUserAuth is called, Then authenticateWithBiometrics is invoked`() {
+        // Given
         val context = mockContext
         val crypto = BiometricCrypto(cryptoObject = null)
         val resultHandler = DeviceAuthenticationResult()
         whenever(deviceAuthenticationInteractor.getBiometricsAvailability(crypto))
             .thenReturn(BiometricsAvailability.CanAuthenticate)
 
+        // When
         interactor.handleUserAuth(
             context = context,
             crypto = crypto,
@@ -1727,6 +1761,7 @@ class TestDocumentDetailsInteractor {
             resultHandler = resultHandler,
         )
 
+        // Then
         verify(deviceAuthenticationInteractor, times(1))
             .authenticateWithBiometrics(
                 context,
@@ -1737,13 +1772,15 @@ class TestDocumentDetailsInteractor {
     }
 
     @Test
-    fun `Given biometrics are not enrolled, Then end the request before opening enrollment`() {
+    fun `Given biometrics are not enrolled, When handleUserAuth is called, Then the request ends before enrollment opens`() {
+        // Given
         val crypto = BiometricCrypto(cryptoObject = null)
         val onError = mock<() -> Unit>()
         val resultHandler = DeviceAuthenticationResult(onAuthenticationError = onError)
         whenever(deviceAuthenticationInteractor.getBiometricsAvailability(crypto))
             .thenReturn(BiometricsAvailability.NonEnrolled)
 
+        // When
         interactor.handleUserAuth(
             context = mockContext,
             crypto = crypto,
@@ -1751,6 +1788,7 @@ class TestDocumentDetailsInteractor {
             resultHandler = resultHandler,
         )
 
+        // Then
         inOrder(onError, deviceAuthenticationInteractor) {
             verify(onError).invoke()
             verify(deviceAuthenticationInteractor).launchBiometricSystemScreen(crypto)
@@ -1760,12 +1798,14 @@ class TestDocumentDetailsInteractor {
 
     @Test
     fun `Given biometrics availability is Failure, When handleUserAuth is called, Then resultHandler#onAuthenticationError is invoked`() {
+        // Given
         val onError = mock<() -> Unit>()
         val resultHandler = DeviceAuthenticationResult(onAuthenticationError = onError)
         val crypto = BiometricCrypto(cryptoObject = null)
         whenever(deviceAuthenticationInteractor.getBiometricsAvailability(crypto))
             .thenReturn(BiometricsAvailability.Failure(errorMessage = mockedPlainFailureMessage))
 
+        // When
         interactor.handleUserAuth(
             context = mockContext,
             crypto = crypto,
@@ -1773,20 +1813,18 @@ class TestDocumentDetailsInteractor {
             resultHandler = resultHandler,
         )
 
+        // Then
         verify(onError).invoke()
     }
 
     @Test
-    fun `When resumeOpenId4VciWithAuthorization is called, Then it delegates to walletCoreDocumentsController`() {
+    fun `Given an authorization uri, When resumeOpenId4VciWithAuthorization is called, Then it delegates to walletCoreDocumentsController`() {
+        // When
         interactor.resumeOpenId4VciWithAuthorization(mockedReIssueUri)
 
+        // Then
         verify(walletCoreDocumentsController, times(1))
             .resumeOpenId4VciWithAuthorization(mockedReIssueUri)
-    }
-
-    private fun mockGetAllDocumentsCall(response: List<IssuedDocument>) {
-        whenever(walletCoreDocumentsController.getAllDocuments())
-            .thenReturn(response)
     }
 
     private fun mockGetAllDocumentsWithTypeCall(response: List<IssuedDocument>) {
