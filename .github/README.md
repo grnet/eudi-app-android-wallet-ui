@@ -230,20 +230,24 @@ Upstream's `dev` flavour trusts only the EU test lists at
 `trustedlist.serviceproviders.eudiw.dev`, and requires an issuer's metadata to be
 signed by a certificate on them. GRNET's CAs are not, so upstream's app blocks
 our issuer with "Issuance blocked" before sending it anything. This flavour
-tries the EU lists first and falls back to two anchors bundled in
+tries the EU lists first and falls back to four anchors bundled in
 `resources-logic/src/dev/res/raw/`:
 
 | Anchor | Trusted for |
 | --- | --- |
 | `grnet_iaca.pem`, the IACA in `WEBUILD/pki` | PIDs, the issuer's signed metadata, and relying parties' access certificates |
-| `webuild_trust_registry.pem`, the WE BUILD Trust Registry root (WP4 Group 5) | the issuer's signed metadata, and relying parties' access certificates |
+| `webuild_trust_registry.pem`, the WE BUILD Trust Registry root (WP4 Group 5) | PIDs, the issuer's signed metadata, and relying parties' access certificates |
+| `grnet_pid_provider.pem`, GRNET's PID provider certificate in the ETSI TS 119 412-6 profile (`WEBUILD/pki/etsi-profile`), self-signed | PIDs |
+| `webuild_wrpac_ca.pem`, the CA of WE BUILD's WRPAC providers list | relying parties' access certificates, and the issuer's signed metadata when an access certificate under it signs it, as the WE BUILD ITB's issuer does |
 
 The issuer signs both its PIDs and its metadata with a document signer under
 the IACA. The WE BUILD root covers access certificates issued by the Trust
-Registry, such as the one onboarded for GRNET.
+Registry, such as the one onboarded for GRNET. The WRPAC providers list has a
+CA of its own under the same subject, which the root does not cover, hence
+`webuild_wrpac_ca.pem`.
 
 **Relying parties are trusted the same way**: a request signed with an access
-certificate is accepted if the EU lists or one of the two anchors above trust
+certificate is accepted if the EU lists or one of the anchors above trust
 its chain. Left to itself, `configureReaderAuthentication` uses the EU lists
 alone, and blocks any GRNET relying party ("Presentation blocked"). Unknown
 relying parties are still blocked.

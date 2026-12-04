@@ -74,8 +74,12 @@ import kotlin.time.Duration.Companion.minutes
  *   (WEBUILD/pki/etsi-profile), for PIDs. Self-signed, so its own anchor; the same key as the
  *   WE BUILD-onboarded one, and the certificate the issuer signs SD-JWT VC PIDs with once the
  *   Commission's PID providers list carries it.
+ * - `webuild_wrpac_ca`, the CA of WE BUILD's WRPAC providers list (idunion `JZbSJAnT`,
+ *   `6F:C8:F6:21:…`), for access certificates. Each WE BUILD list has its own CA under the same
+ *   subject, so `webuild_trust_registry` (the PID providers list's) does not cover it. The
+ *   WE BUILD ITB's issuer signs its metadata with an access certificate under it.
  *
- * Revocation is not checked for either, as the dev flavour already does for the EU lists
+ * Revocation is not checked for any of them, as the dev flavour already does for the EU lists
  * (`relaxPkixRevocation`): Android's PKIX does not fetch a CRL from a certificate's
  * distribution point by itself.
  *
@@ -121,9 +125,11 @@ internal class GrnetTrust(
             val iaca = context.trustAnchor(R.raw.grnet_iaca)
             val webuild = context.trustAnchor(R.raw.webuild_trust_registry)
             val pidProvider = context.trustAnchor(R.raw.grnet_pid_provider)
+            val webuildWrpac = context.trustAnchor(R.raw.webuild_wrpac_ca)
             val anchors: Map<VerificationContext, List<TrustAnchor>> = mapOf(
                 VerificationContext.PID to listOf(iaca, webuild, pidProvider),
-                VerificationContext.WalletRelyingPartyAccessCertificate to listOf(iaca, webuild),
+                VerificationContext.WalletRelyingPartyAccessCertificate to
+                    listOf(iaca, webuild, webuildWrpac),
             )
             IsChainTrustedForContext(
                 anchors.keys,
